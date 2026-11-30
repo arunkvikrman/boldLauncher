@@ -87,6 +87,8 @@ import com.spiderlauncher.gameplay.GameState
 import com.spiderlauncher.gameplay.GameStore
 import com.spiderlauncher.gameplay.HuntResult
 import com.spiderlauncher.gameplay.Progression
+import com.spiderlauncher.gameplay.SpiderState
+import com.spiderlauncher.gameplay.SpiderStateMachine
 import com.spiderlauncher.gameplay.TheftPolicy
 import com.spiderlauncher.launcher.AppRepository
 import com.spiderlauncher.launcher.WorkspaceOrder
@@ -138,6 +140,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
     val gameStore = remember { GameStore(context) }
     val apps = remember { mutableStateListOf<LauncherApp>() }
     var gameState by remember { mutableStateOf(gameStore.load()) }
+    var spiderState by remember { mutableStateOf(SpiderState.REST) }
     var loading by remember { mutableStateOf(true) }
     var tab by remember { mutableStateOf(LauncherTab.HOME) }
     var columns by remember { mutableIntStateOf(preferences.readColumns()) }
@@ -189,6 +192,31 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                 practice = practice
             )?.let { gameState = it }
         }
+    }
+
+    // Drive a short, foreground-only spider movement sequence whenever a hunt starts.
+    // The FSM rejects invalid state transitions and the animation is disposable.
+    LaunchedEffect(gameState.activeHuntTargetId, launcherVisible) {
+        if (!launcherVisible || gameState.activeHuntTargetId == null) {
+            spiderState = SpiderState.REST
+            return@LaunchedEffect
+        }
+        val machine = SpiderStateMachine()
+        val sequence = listOf(
+            SpiderState.IDLE to 250L,
+            SpiderState.OBSERVE to 450L,
+            SpiderState.SELECT_TARGET to 300L,
+            SpiderState.APPROACH to 450L,
+            SpiderState.STEAL to 450L,
+            SpiderState.HIDE to 400L,
+            SpiderState.ESCAPE to 500L
+        )
+        sequence.forEach { (next, duration) ->
+            val transition = machine.transitionTo(next)
+            if (transition.accepted) spiderState = transition.current
+            delay(duration)
+        }
+        spiderState = SpiderState.REST
     }
 
     // Encounters are evaluated only while this Home activity is resumed, Home is
@@ -245,6 +273,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                         HuntPanel(
                             apps = apps,
                             state = gameState,
+                            spiderState = spiderState,
                             onRevealClue = { gameState = gameStore.revealClue() },
                             onChoose = { id ->
                                 gameStore.resolveHunt(id, System.currentTimeMillis())
@@ -255,6 +284,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                     } else {
                         StatusPanel(
                             state = gameState,
+                            spiderState = spiderState,
                             onPractice = { startHunt(true) },
                             onOpenGame = { tab = LauncherTab.GAME }
                         )
@@ -324,6 +354,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                 LauncherTab.GAME -> {
                     GameDashboard(
                         state = gameState,
+                        spiderState = spiderState,
                         apps = apps,
                         onPractice = { startHunt(true) },
                         onRevealClue = { gameState = gameStore.revealClue() },
@@ -388,11 +419,26 @@ private fun Header(appCount: Int, level: Int, coins: Int) {
 }
 
 @Composable
-private fun SpiderMascot(modifier: Modifier = Modifier) {
+private fun SpiderMascot(modifier: Modifier = Modifier, state: SpiderState = SpiderState.REST) {
     val motion = rememberInfiniteTransition(label = "spider-idle")
     val bob by motion.animateFloat(0f, -4f, infiniteRepeatable(tween(1250, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob")
     val sway by motion.animateFloat(-2f, 2f, infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "sway")
-    Canvas(modifier.graphicsLayer { translationY = bob; rotationZ = sway }) {
+    val poseShift = when (state) {
+        SpiderState.EXPLORE -> -5f
+        SpiderState.APPROACH -> 6f
+        SpiderState.STEAL -> -11f
+        SpiderState.HIDE -> 8f
+        SpiderState.ESCAPE -> -14f
+        SpiderState.CAPTURED -> 0f
+        else -> 0f
+    }
+    val poseTilt = when (state) {
+        SpiderState.APPROACH, SpiderState.STEAL -> -4f
+        SpiderState.ESCAPE -> 5f
+        SpiderState.CAPTURED -> 0f
+        else -> 0f
+    }
+    Canvas(modifier.graphicsLayer { translationY = bob + poseShift; rotationZ = sway + poseTilt }) {
         val sx = size.width / 160f
         val sy = size.height / 120f
         val unit = minOf(sx, sy)
@@ -456,14 +502,14 @@ private fun SpiderMascot(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun StatusPanel(state: GameState, onPractice: () -> Unit, onOpenGame: () -> Unit) {
+private fun StatusPanel(state: GameState, spiderState: SpiderState, onPractice: () -> Unit, onOpenGame: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         colors = CardDefaults.cardColors(containerColor = Panel),
         shape = RoundedCornerShape(18.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SpiderMascot(Modifier.size(width = 102.dp, height = 82.dp))
+            SpiderMascot(Modifier.size(width = 102.dp, height = 82.dp), spiderState)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(if (state.profile.mischiefPaused) "SPIDER IS RESTING" else "YOUR SPIDER IS STALKING", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(state.lastMessage, color = Muted, fontSize = 10.sp, maxLines = 2)
@@ -489,6 +535,7 @@ private fun StatusPanel(state: GameState, onPractice: () -> Unit, onOpenGame: ()
 private fun HuntPanel(
     apps: List<LauncherApp>,
     state: GameState,
+    spiderState: SpiderState,
     onRevealClue: () -> Unit,
     onChoose: (String) -> Unit,
     onOpenDrawer: () -> Unit
@@ -502,7 +549,7 @@ private fun HuntPanel(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SpiderMascot(Modifier.size(width = 86.dp, height = 66.dp))
+                SpiderMascot(Modifier.size(width = 86.dp, height = 66.dp), spiderState)
                 Column(Modifier.weight(1f)) {
                     Text("THE SPIDER STOLE AN ICON!", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
                     Text("Which app did it hide?", color = Muted, fontSize = 11.sp)
@@ -692,6 +739,7 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit) {
 @Composable
 private fun GameDashboard(
     state: GameState,
+    spiderState: SpiderState,
     apps: List<LauncherApp>,
     onPractice: () -> Unit,
     onRevealClue: () -> Unit,
@@ -708,7 +756,7 @@ private fun GameDashboard(
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SpiderMascot(Modifier.size(width = 105.dp, height = 82.dp))
+                    SpiderMascot(Modifier.size(width = 105.dp, height = 82.dp), spiderState)
                     Column(Modifier.weight(1f)) {
                         Text("LEVEL ${profile.level}", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(profile.evolution, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
