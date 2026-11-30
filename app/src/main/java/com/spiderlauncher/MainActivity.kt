@@ -305,6 +305,9 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
 
     val targetApp = apps.firstOrNull { it.stableId == fetchingId }
     val targetBounds = fetchingId?.let { itemBounds[it] }
+    val targetBitmap = remember(targetApp?.stableId) {
+        targetApp?.let { app -> runCatching { app.icon.toBitmap(112, 112).asImageBitmap() }.getOrNull() }
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = Night) {
         Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -483,12 +486,18 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
         }
         SpiderWorldOverlay(
             modifier = Modifier.fillMaxSize(),
-            enabled = launcherVisible && tab in setOf(LauncherTab.HOME, LauncherTab.APPS),
-            targetId = fetchingId.takeIf { tab == LauncherTab.HOME || tab == LauncherTab.APPS },
+            enabled = launcherVisible,
+            targetId = fetchingId,
             targetBounds = targetBounds,
-            targetIcon = targetApp?.let { app -> runCatching { app.icon.toBitmap(112, 112).asImageBitmap() }.getOrNull() },
+            targetIcon = targetBitmap,
             onSpiderState = { spiderState = it },
-            onIconCarried = { iconCarried = it }
+            onIconCarried = { iconCarried = it },
+            onTapStash = {
+                fetchingId?.let { id ->
+                    gameStore.resolveHunt(id, System.currentTimeMillis())
+                    gameState = gameStore.load()
+                }
+            }
         )
         }
     }

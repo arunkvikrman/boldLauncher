@@ -3,6 +3,8 @@ package com.spiderlauncher.gameplay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,7 +77,8 @@ fun SpiderWorldOverlay(
     targetBounds: Rect?,
     targetIcon: ImageBitmap?,
     onSpiderState: (SpiderState) -> Unit,
-    onIconCarried: (Boolean) -> Unit
+    onIconCarried: (Boolean) -> Unit,
+    onTapStash: () -> Unit
 ) {
     var frame by remember { mutableStateOf(SpiderFrame()) }
     var viewport by remember { mutableStateOf(Size.Zero) }
@@ -300,7 +303,7 @@ fun SpiderWorldOverlay(
                 phase = phase,
                 iconX = iconX,
                 iconY = iconY,
-                showIcon = carried && phase in setOf(MotionPhase.CARRY, MotionPhase.THROW, MotionPhase.HIDE),
+                showIcon = carried && phase in setOf(MotionPhase.CARRY, MotionPhase.THROW, MotionPhase.HIDE, MotionPhase.DONE),
                 showSilk = carried && phase == MotionPhase.CARRY,
                 time = elapsedTotal
             )
@@ -310,6 +313,14 @@ fun SpiderWorldOverlay(
     Box(modifier = modifier) {
         Canvas(Modifier.fillMaxSize().onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }) {
             drawSpiderWorld(frame, targetIcon, 46.dp.toPx())
+        }
+        if (frame.showIcon) {
+            Box(
+                Modifier.offset(
+                    x = (frame.iconX / density - 23f).dp,
+                    y = (frame.iconY / density - 23f).dp
+                ).size(46.dp).clickable(onClick = onTapStash)
+            )
         }
     }
 }
