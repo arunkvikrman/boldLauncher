@@ -21,7 +21,7 @@ class AppRepository(private val context: Context) {
         }
 
         return results.asSequence()
-            .filter { it.activityInfo.packageName != context.packageName }
+            .filter { it.activityInfo != null && it.activityInfo.packageName != context.packageName }
             .mapNotNull { info ->
                 val activity = info.activityInfo ?: return@mapNotNull null
                 try {
@@ -47,6 +47,6 @@ class AppRepository(private val context: Context) {
             component = ComponentName(app.packageName, app.className)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(launchIntent)
+        runCatching { context.startActivity(launchIntent) }
     }
 }

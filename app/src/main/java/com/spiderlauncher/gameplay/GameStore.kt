@@ -166,7 +166,7 @@ class GameStore(context: Context) {
                     if (it.packageName == record.packageName &&
                         it.activityClassName == record.activityClassName &&
                         !it.isRecovered
-                    ) it.markRecovered(nowEpochMillis) else it
+                    ) it.markRecovered(maxOf(nowEpochMillis, it.hiddenAtEpochMillis)) else it
                 },
                 activeHuntTargetId = null,
                 huntChoiceIds = emptyList(),

@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyColumnItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -146,7 +148,9 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
     var dragStartCenter by remember { mutableStateOf(Offset.Zero) }
     val itemBounds = remember { mutableMapOf<String, androidx.compose.ui.geometry.Rect>() }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(launcherVisible) {
+        if (!launcherVisible) return@LaunchedEffect
+        loading = true
         val discovered = withContext(Dispatchers.IO) { repository.loadLaunchableApps() }
         apps.clear()
         apps.addAll(preferences.applySavedOrder(discovered))
@@ -195,6 +199,10 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
         gameState.profile.mischiefPaused,
         gameState.profile.lastEncounterAtEpochMillis,
         gameState.profile.lastTheftAtEpochMillis,
+        gameState.profile.chaosPreference,
+        gameState.profile.consecutiveSuccessfulHunts,
+        gameState.profile.consecutiveFailedHunts,
+        gameState.profile.ignoredEncounters,
         gameState.activeHiddenApps.size,
         draggedId
     ) {
@@ -825,15 +833,17 @@ private fun SettingsPanel(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("PROTECTED APPS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 Text("Protected apps are never eligible for spider theft. Apps remain launchable from the drawer.", color = Muted, fontSize = 10.sp)
-                apps.take(10).forEach { app ->
-                    val isDefault = app.packageName in TheftPolicy.defaultProtectedPackages || isCriticalAppLabel(app.label)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(app.label, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                        Checkbox(
-                            checked = isDefault || app.packageName in state.protectedPackages,
-                            enabled = !isDefault,
-                            onCheckedChange = { onToggleProtected(app.packageName) }
-                        )
+                LazyColumn(modifier = Modifier.fillMaxWidth().height(260.dp)) {
+                    lazyColumnItems(apps, key = { it.stableId }) { app ->
+                        val isDefault = app.packageName in TheftPolicy.defaultProtectedPackages || isCriticalAppLabel(app.label)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(app.label, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            Checkbox(
+                                checked = isDefault || app.packageName in state.protectedPackages,
+                                enabled = !isDefault,
+                                onCheckedChange = { onToggleProtected(app.packageName) }
+                            )
+                        }
                     }
                 }
             }
