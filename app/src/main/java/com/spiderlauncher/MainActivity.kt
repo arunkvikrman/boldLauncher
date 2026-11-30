@@ -1,6 +1,17 @@
 package com.spiderlauncher
 
 import android.os.Bundle
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -208,6 +219,124 @@ private fun Header(appCount: Int) {
     }
 }
 
+
+@Composable
+private fun SpiderMascot(modifier: Modifier = Modifier) {
+    val motion = rememberInfiniteTransition(label = "spider-idle")
+    val bob by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = -3.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "spider-bob"
+    )
+    val sway by motion.animateFloat(
+        initialValue = -1.8f,
+        targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "spider-sway"
+    )
+
+    Canvas(
+        modifier = modifier.graphicsLayer {
+            translationY = bob
+            rotationZ = sway
+        }
+    ) {
+        val sx = size.width / 160f
+        val sy = size.height / 120f
+        val unit = minOf(sx, sy)
+        fun p(x: Float, y: Float) = Offset(x * sx, y * sy)
+
+        // Soft halo makes the silhouette readable on the dark launcher surface.
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x3348CFA5), Color(0x0048CFA5)),
+                center = p(80f, 65f),
+                radius = 62f * unit
+            ),
+            radius = 62f * unit,
+            center = p(80f, 65f)
+        )
+
+        // Eight articulated legs: dark chitin base, warm edge highlight and joints.
+        val leftLegs = listOf(
+            listOf(p(62f, 52f), p(42f, 28f), p(12f, 19f)),
+            listOf(p(60f, 60f), p(29f, 48f), p(3f, 52f)),
+            listOf(p(62f, 68f), p(32f, 79f), p(9f, 99f)),
+            listOf(p(69f, 74f), p(51f, 94f), p(39f, 112f))
+        )
+        leftLegs.forEach { leg ->
+            val (root, knee, toe) = leg
+            drawLine(Color(0xFF211A1A), root, knee, strokeWidth = 7.2f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFF211A1A), knee, toe, strokeWidth = 6.2f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFFB77750), root, knee, strokeWidth = 2.1f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFF9B684C), knee, toe, strokeWidth = 1.7f * unit, cap = StrokeCap.Round)
+            drawCircle(Color(0xFFD19A6C), radius = 3.3f * unit, center = knee)
+        }
+        leftLegs.forEach { leg ->
+            val mirrored = leg.map { point -> Offset(size.width - point.x, point.y) }
+            drawLine(Color(0xFF211A1A), mirrored[0], mirrored[1], strokeWidth = 7.2f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFF211A1A), mirrored[1], mirrored[2], strokeWidth = 6.2f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFFB77750), mirrored[0], mirrored[1], strokeWidth = 2.1f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFF9B684C), mirrored[1], mirrored[2], strokeWidth = 1.7f * unit, cap = StrokeCap.Round)
+            drawCircle(Color(0xFFD19A6C), radius = 3.3f * unit, center = mirrored[1])
+        }
+
+        // Rear abdomen, then the compact head/thorax.
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFB77A55), Color(0xFF654332), Color(0xFF241D1B)),
+                center = p(82f, 76f),
+                radius = 31f * unit
+            ),
+            topLeft = p(59f, 61f),
+            size = Size(46f * sx, 33f * sy)
+        )
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFD39A6E), Color(0xFF87563D), Color(0xFF33241F)),
+                center = p(80f, 49f),
+                radius = 26f * unit
+            ),
+            topLeft = p(57f, 34f),
+            size = Size(46f * sx, 36f * sy)
+        )
+
+        // Fine body hairs and abdomen markings.
+        for (i in 0..10) {
+            val x = 66f + i * 3.1f
+            val y = if (i % 2 == 0) 68f else 76f
+            drawLine(Color(0x99E0B18A), p(x, y), p(x - 3f, y + 5f), strokeWidth = 1.0f * unit)
+        }
+        for (i in 0..7) {
+            val x = 64f + i * 4.4f
+            drawLine(Color(0xAAE2B994), p(x, 42f), p(x - 3f, 37f), strokeWidth = 1.1f * unit)
+        }
+
+        // Large forward-facing principal eyes plus smaller secondary eyes.
+        listOf(Offset(69f, 45f), Offset(91f, 45f)).forEach { eye ->
+            drawCircle(Color(0xFF120F12), radius = 11.4f * unit, center = p(eye.x, eye.y))
+            drawCircle(Color(0xFF33404A), radius = 8.8f * unit, center = p(eye.x, eye.y))
+            drawCircle(Color(0xFF05070A), radius = 7.0f * unit, center = p(eye.x, eye.y))
+            drawCircle(Color(0xFFE9F5F4), radius = 2.1f * unit, center = p(eye.x - 2.5f, eye.y - 3f))
+        }
+        drawCircle(Color(0xFF21191A), radius = 4.5f * unit, center = p(57f, 39f))
+        drawCircle(Color(0xFF21191A), radius = 4.5f * unit, center = p(103f, 39f))
+        drawCircle(Color(0xFFB7DAD5), radius = 1.1f * unit, center = p(56f, 38f))
+        drawCircle(Color(0xFFB7DAD5), radius = 1.1f * unit, center = p(102f, 38f))
+
+        // Small pedipalps at the front of the cephalothorax.
+        drawLine(Color(0xFFD5A17C), p(70f, 59f), p(63f, 65f), strokeWidth = 3.2f * unit, cap = StrokeCap.Round)
+        drawLine(Color(0xFFD5A17C), p(90f, 59f), p(97f, 65f), strokeWidth = 3.2f * unit, cap = StrokeCap.Round)
+    }
+}
+
 @Composable
 private fun StatusPanel() {
     Row(
@@ -215,16 +344,11 @@ private fun StatusPanel() {
             .clip(RoundedCornerShape(18.dp)).background(Panel).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier.size(42.dp).clip(CircleShape).background(Panel2),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("✳", color = Accent, fontSize = 23.sp)
-        }
-        Spacer(Modifier.width(12.dp))
+        SpiderMascot(modifier = Modifier.size(width = 112.dp, height = 88.dp))
+        Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text("THE SPIDER IS RESTING", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("Behaviour engine will be introduced in the next milestone.", color = Muted, fontSize = 10.sp)
+            Text("YOUR SPIDER IS RESTING", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("A little hunter is getting ready.", color = Muted, fontSize = 10.sp)
         }
         Text("LV 01", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
