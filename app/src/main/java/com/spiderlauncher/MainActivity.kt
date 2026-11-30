@@ -198,7 +198,9 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
     // fromDrawer selects from the installed-app catalogue; otherwise the spider
     // can only steal an icon currently visible on this Home page or in its dock.
     val startHunt: (Boolean, Boolean) -> Unit = { practice, fromDrawer ->
-        val sourceApps = if (fromDrawer) drawerApps else currentHomeApps
+        val sourceApps = if (fromDrawer) {
+            drawerApps.filter { search.isBlank() || it.label.contains(search, ignoreCase = true) }
+        } else currentHomeApps
         val candidates = sourceApps.filter { app ->
             TheftPolicy.evaluate(
                 AppTheftCandidate(
@@ -383,7 +385,8 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                         Text("Installed apps", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                         Button(
                             onClick = { startHunt(true, true) },
-                            enabled = !gameState.profile.mischiefPaused && gameState.activeHiddenApps.isEmpty() && drawerApps.isNotEmpty(),
+                            enabled = !gameState.profile.mischiefPaused && gameState.activeHiddenApps.isEmpty() &&
+                                drawerApps.any { search.isBlank() || it.label.contains(search, ignoreCase = true) },
                             colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Night),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) { Text("Let spider hunt this drawer", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
