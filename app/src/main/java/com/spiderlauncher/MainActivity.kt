@@ -1,6 +1,8 @@
 package com.spiderlauncher
 
 import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,25 +10,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,17 +36,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,15 +55,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -75,44 +74,68 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import com.spiderlauncher.data.WorkspacePreferences
+import com.spiderlauncher.gameplay.AppTheftCandidate
+import com.spiderlauncher.gameplay.EncounterContext
+import com.spiderlauncher.gameplay.EncounterScheduler
+import com.spiderlauncher.gameplay.GameState
+import com.spiderlauncher.gameplay.GameStore
+import com.spiderlauncher.gameplay.HuntResult
+import com.spiderlauncher.gameplay.Progression
+import com.spiderlauncher.gameplay.TheftPolicy
 import com.spiderlauncher.launcher.AppRepository
+import com.spiderlauncher.launcher.WorkspaceOrder
 import com.spiderlauncher.model.LauncherApp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
+import kotlin.random.Random
 
 private val Night = Color(0xFF0B0E14)
 private val Panel = Color(0xFF151B25)
 private val Panel2 = Color(0xFF1D2633)
 private val Accent = Color(0xFF72D6B0)
 private val Muted = Color(0xFF9BA8B8)
+private val Danger = Color(0xFFFF7272)
 
 class MainActivity : ComponentActivity() {
+    private val launcherVisible = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(11, 14, 20)
         window.navigationBarColor = android.graphics.Color.rgb(11, 14, 20)
         setContent {
-            MaterialTheme {
-                SpiderLauncherApp()
+            androidx.compose.material3.MaterialTheme {
+                SpiderLauncherApp(launcherVisible = launcherVisible.value)
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        launcherVisible.value = true
+    }
+
+    override fun onPause() {
+        launcherVisible.value = false
+        super.onPause()
+    }
 }
 
-private enum class LauncherTab { HOME, APPS, SETTINGS }
+private enum class LauncherTab { HOME, APPS, GAME, SETTINGS }
 
 @Composable
-private fun SpiderLauncherApp() {
+private fun SpiderLauncherApp(launcherVisible: Boolean) {
     val context = LocalContext.current
     val repository = remember { AppRepository(context) }
     val preferences = remember { WorkspacePreferences(context) }
+    val gameStore = remember { GameStore(context) }
     val apps = remember { mutableStateListOf<LauncherApp>() }
+    var gameState by remember { mutableStateOf(gameStore.load()) }
     var loading by remember { mutableStateOf(true) }
     var tab by remember { mutableStateOf(LauncherTab.HOME) }
     var columns by remember { mutableIntStateOf(preferences.readColumns()) }
@@ -127,22 +150,115 @@ private fun SpiderLauncherApp() {
         val discovered = withContext(Dispatchers.IO) { repository.loadLaunchableApps() }
         apps.clear()
         apps.addAll(preferences.applySavedOrder(discovered))
+        gameState = gameStore.load()
         loading = false
+    }
+
+    val hiddenIds = remember(gameState.hiddenApps) {
+        gameState.activeHiddenApps.mapTo(mutableSetOf()) {
+            "${it.packageName}/${it.activityClassName}"
+        }
+    }
+    val homeApps = remember(apps.size, gameState.hiddenApps) {
+        apps.filterNot { it.stableId in hiddenIds }
+    }
+
+    val startHunt: (Boolean) -> Unit = { practice ->
+        val candidates = homeApps.filter { app ->
+            TheftPolicy.evaluate(
+                AppTheftCandidate(
+                    packageName = app.packageName,
+                    hasLauncherEntry = true,
+                    isCriticalSystemFunction = isCriticalAppLabel(app.label)
+                ),
+                gameState.protectedPackages
+            ).eligible
+        }
+        if (candidates.isNotEmpty() && gameState.activeHiddenApps.isEmpty()) {
+            val target = candidates.random()
+            gameStore.startHunt(
+                target = target,
+                distractors = candidates.filterNot { it.stableId == target.stableId },
+                workspacePosition = apps.indexOfFirst { it.stableId == target.stableId }.coerceAtLeast(0),
+                nowEpochMillis = System.currentTimeMillis(),
+                practice = practice
+            )?.let { gameState = it }
+        }
+    }
+
+    // Encounters are evaluated only while this Home activity is resumed, Home is
+    // selected, the user is not dragging, and the user has not paused mischief.
+    LaunchedEffect(
+        launcherVisible,
+        tab,
+        gameState.profile.mischiefPaused,
+        gameState.profile.lastEncounterAtEpochMillis,
+        gameState.profile.lastTheftAtEpochMillis,
+        gameState.activeHiddenApps.size,
+        draggedId
+    ) {
+        if (!launcherVisible || tab != LauncherTab.HOME ||
+            gameState.profile.mischiefPaused || gameState.activeHiddenApps.isNotEmpty()
+        ) return@LaunchedEffect
+
+        while (true) {
+            delay(60_000L)
+            if (!launcherVisible || draggedId != null) continue
+            val now = System.currentTimeMillis()
+            val profile = gameState.profile
+            fun elapsedMinutes(timestamp: Long): Int =
+                if (timestamp <= 0L) Int.MAX_VALUE
+                else ((now - timestamp).coerceAtLeast(0L) / 60_000L).toInt()
+
+            val contextForScheduler = EncounterContext(
+                launcherVisible = true,
+                mischiefPaused = profile.mischiefPaused,
+                userBusy = draggedId != null,
+                minutesSinceLastEncounter = elapsedMinutes(profile.lastEncounterAtEpochMillis),
+                minutesSinceLastTheft = elapsedMinutes(profile.lastTheftAtEpochMillis),
+                consecutiveSuccessfulHunts = profile.successfulHunts,
+                consecutiveFailedHunts = profile.failedHunts,
+                ignoredEncounters = profile.ignoredEncounters,
+                recentThefts = gameState.hiddenApps.count { now - it.hiddenAtEpochMillis < 24L * 60L * 60L * 1000L },
+                chaosPreference = profile.chaosPreference
+            )
+            val decision = EncounterScheduler.evaluate(contextForScheduler, Random.nextDouble())
+            if (decision.eligible) startHunt(false)
+        }
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Night) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Header(appCount = apps.size)
+            Header(appCount = apps.size, level = gameState.profile.level, coins = gameState.profile.coins)
             when (tab) {
                 LauncherTab.HOME -> {
-                    StatusPanel()
+                    if (gameState.activeHuntTargetId != null) {
+                        HuntPanel(
+                            apps = apps,
+                            state = gameState,
+                            onRevealClue = { gameState = gameStore.revealClue() },
+                            onChoose = { id ->
+                                gameStore.resolveHunt(id, System.currentTimeMillis())
+                                gameState = gameStore.load()
+                            },
+                            onOpenDrawer = { tab = LauncherTab.APPS }
+                        )
+                    } else {
+                        StatusPanel(
+                            state = gameState,
+                            onPractice = { startHunt(true) },
+                            onOpenGame = { tab = LauncherTab.GAME }
+                        )
+                    }
                     AppGrid(
-                        apps = apps.take(16),
+                        apps = homeApps.take(16),
                         columns = columns,
                         spacing = spacing,
                         search = "",
                         draggedId = draggedId,
                         dragOffset = dragOffset,
+                        hiddenIds = emptySet(),
+                        onRecover = {},
                         onBounds = { id, bounds -> itemBounds[id] = bounds },
                         onDragStart = { id ->
                             draggedId = id
@@ -151,25 +267,28 @@ private fun SpiderLauncherApp() {
                         },
                         onDrag = { delta -> dragOffset += delta },
                         onDragEnd = {
-                            val from = apps.indexOfFirst { it.stableId == draggedId }
-                            val center = dragStartCenter + dragOffset
                             val target = itemBounds.entries.firstOrNull { (id, rect) ->
-                                id != draggedId && rect.contains(center)
+                                id != draggedId && rect.contains(dragStartCenter + dragOffset)
                             }?.key
+                            val from = apps.indexOfFirst { it.stableId == draggedId }
                             val to = apps.indexOfFirst { it.stableId == target }
                             if (from >= 0 && to >= 0) {
-                                val item = apps.removeAt(from)
-                                apps.add(to, item)
+                                val reordered = WorkspaceOrder.move(apps.map { it.stableId }, from, to)
+                                val lookup = apps.associateBy { it.stableId }
+                                val orderedApps = reordered.mapNotNull(lookup::get)
+                                apps.clear()
+                                apps.addAll(orderedApps)
                                 preferences.saveOrder(apps)
                             }
                             draggedId = null
                             dragOffset = Offset.Zero
                         },
                         onLaunch = repository::launch,
-                        loading = loading
+                        loading = loading,
+                        enableDrag = true
                     )
                     Spacer(Modifier.weight(1f))
-                    Dock(apps = apps.take(4), onLaunch = repository::launch)
+                    Dock(apps = homeApps.take(4), onLaunch = repository::launch)
                 }
                 LauncherTab.APPS -> {
                     SearchField(value = search, onValueChange = { search = it })
@@ -180,20 +299,54 @@ private fun SpiderLauncherApp() {
                         search = search,
                         draggedId = null,
                         dragOffset = Offset.Zero,
+                        hiddenIds = hiddenIds,
+                        onRecover = { app ->
+                            gameState = gameStore.recoverFromAppDrawer(app.stableId, System.currentTimeMillis())
+                        },
                         onBounds = { _, _ -> },
                         onDragStart = {},
                         onDrag = {},
                         onDragEnd = {},
                         onLaunch = repository::launch,
-                        loading = loading
+                        loading = loading,
+                        enableDrag = false
+                    )
+                }
+                LauncherTab.GAME -> {
+                    GameDashboard(
+                        state = gameState,
+                        apps = apps,
+                        onPractice = { startHunt(true) },
+                        onRevealClue = { gameState = gameStore.revealClue() },
+                        onChoose = { id ->
+                            gameStore.resolveHunt(id, System.currentTimeMillis())
+                            gameState = gameStore.load()
+                        },
+                        onRecoverAll = {
+                            gameState = gameStore.restoreAllHiddenApps(System.currentTimeMillis())
+                        }
                     )
                 }
                 LauncherTab.SETTINGS -> {
                     SettingsPanel(
                         columns = columns,
                         spacing = spacing,
+                        apps = apps,
+                        state = gameState,
                         onColumns = { columns = it; preferences.saveColumns(it) },
-                        onSpacing = { spacing = it; preferences.saveSpacing(it) }
+                        onSpacing = { spacing = it; preferences.saveSpacing(it) },
+                        onPause = {
+                            gameState = gameStore.setMischiefPaused(it)
+                        },
+                        onChaos = {
+                            gameState = gameStore.setChaosPreference(it)
+                        },
+                        onToggleProtected = { packageName ->
+                            gameState = gameStore.toggleProtected(packageName)
+                        },
+                        onRestoreAll = {
+                            gameState = gameStore.restoreAllHiddenApps(System.currentTimeMillis())
+                        }
                     )
                 }
             }
@@ -202,155 +355,182 @@ private fun SpiderLauncherApp() {
     }
 }
 
+private fun isCriticalAppLabel(label: String): Boolean {
+    val value = label.lowercase()
+    return listOf("emergency", "sos", "phone", "dialer", "settings", "system ui").any(value::contains)
+}
+
 @Composable
-private fun Header(appCount: Int) {
+private fun Header(appCount: Int, level: Int, coins: Int) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = 22.dp, bottom = 14.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text("SPIDER", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-            Text("LAUNCHER  /  ANDROID MVP", color = Muted, fontSize = 9.sp, letterSpacing = 1.8.sp)
+            Text("LAUNCHER  /  YOUR LITTLE HUNTER", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text("$appCount APPS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text("LOCAL MODE", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+            Text("LV $level  •  $coins COINS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("$appCount APPS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
         }
     }
 }
 
-
 @Composable
 private fun SpiderMascot(modifier: Modifier = Modifier) {
     val motion = rememberInfiniteTransition(label = "spider-idle")
-    val bob by motion.animateFloat(
-        initialValue = 0f,
-        targetValue = -3.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "spider-bob"
-    )
-    val sway by motion.animateFloat(
-        initialValue = -1.8f,
-        targetValue = 1.8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "spider-sway"
-    )
-
-    Canvas(
-        modifier = modifier.graphicsLayer {
-            translationY = bob
-            rotationZ = sway
-        }
-    ) {
+    val bob by motion.animateFloat(0f, -4f, infiniteRepeatable(tween(1250, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob")
+    val sway by motion.animateFloat(-2f, 2f, infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "sway")
+    Canvas(modifier.graphicsLayer { translationY = bob; rotationZ = sway }) {
         val sx = size.width / 160f
         val sy = size.height / 120f
         val unit = minOf(sx, sy)
         fun p(x: Float, y: Float) = Offset(x * sx, y * sy)
-
-        // Soft halo makes the silhouette readable on the dark launcher surface.
         drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x3348CFA5), Color(0x0048CFA5)),
-                center = p(80f, 65f),
-                radius = 62f * unit
-            ),
-            radius = 62f * unit,
-            center = p(80f, 65f)
+            Brush.radialGradient(listOf(Color(0x3348CFA5), Color(0x0048CFA5)), center = p(80f, 65f), radius = 62f * unit),
+            radius = 62f * unit, center = p(80f, 65f)
         )
-
-        // Eight articulated legs: dark chitin base, warm edge highlight and joints.
-        val leftLegs = listOf(
+        val legs = listOf(
             listOf(p(62f, 52f), p(42f, 28f), p(12f, 19f)),
             listOf(p(60f, 60f), p(29f, 48f), p(3f, 52f)),
             listOf(p(62f, 68f), p(32f, 79f), p(9f, 99f)),
             listOf(p(69f, 74f), p(51f, 94f), p(39f, 112f))
         )
-        leftLegs.forEach { leg ->
+        legs.forEach { leg ->
             val (root, knee, toe) = leg
-            drawLine(Color(0xFF211A1A), root, knee, strokeWidth = 7.2f * unit, cap = StrokeCap.Round)
-            drawLine(Color(0xFF211A1A), knee, toe, strokeWidth = 6.2f * unit, cap = StrokeCap.Round)
-            drawLine(Color(0xFFB77750), root, knee, strokeWidth = 2.1f * unit, cap = StrokeCap.Round)
-            drawLine(Color(0xFF9B684C), knee, toe, strokeWidth = 1.7f * unit, cap = StrokeCap.Round)
-            drawCircle(Color(0xFFD19A6C), radius = 3.3f * unit, center = knee)
+            drawLine(Color(0xFF211A1A), root, knee, 7.2f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFF211A1A), knee, toe, 6.2f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFFB77750), root, knee, 2.1f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFF9B684C), knee, toe, 1.7f * unit, cap = StrokeCap.Round)
+            drawCircle(Color(0xFFD19A6C), 3.3f * unit, knee)
+            val mirrorRoot = Offset(size.width - root.x, root.y)
+            val mirrorKnee = Offset(size.width - knee.x, knee.y)
+            val mirrorToe = Offset(size.width - toe.x, toe.y)
+            drawLine(Color(0xFF211A1A), mirrorRoot, mirrorKnee, 7.2f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFF211A1A), mirrorKnee, mirrorToe, 6.2f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFFB77750), mirrorRoot, mirrorKnee, 2.1f * unit, cap = StrokeCap.Round)
+            drawLine(Color(0xFF9B684C), mirrorKnee, mirrorToe, 1.7f * unit, cap = StrokeCap.Round)
+            drawCircle(Color(0xFFD19A6C), 3.3f * unit, mirrorKnee)
         }
-        leftLegs.forEach { leg ->
-            val mirrored = leg.map { point -> Offset(size.width - point.x, point.y) }
-            drawLine(Color(0xFF211A1A), mirrored[0], mirrored[1], strokeWidth = 7.2f * unit, cap = StrokeCap.Round)
-            drawLine(Color(0xFF211A1A), mirrored[1], mirrored[2], strokeWidth = 6.2f * unit, cap = StrokeCap.Round)
-            drawLine(Color(0xFFB77750), mirrored[0], mirrored[1], strokeWidth = 2.1f * unit, cap = StrokeCap.Round)
-            drawLine(Color(0xFF9B684C), mirrored[1], mirrored[2], strokeWidth = 1.7f * unit, cap = StrokeCap.Round)
-            drawCircle(Color(0xFFD19A6C), radius = 3.3f * unit, center = mirrored[1])
-        }
-
-        // Rear abdomen, then the compact head/thorax.
         drawOval(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFFB77A55), Color(0xFF654332), Color(0xFF241D1B)),
-                center = p(82f, 76f),
-                radius = 31f * unit
-            ),
-            topLeft = p(59f, 61f),
-            size = Size(46f * sx, 33f * sy)
+            Brush.radialGradient(listOf(Color(0xFFB77A55), Color(0xFF654332), Color(0xFF241D1B)), center = p(82f, 76f), radius = 31f * unit),
+            topLeft = p(59f, 61f), size = Size(46f * sx, 33f * sy)
         )
         drawOval(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFFD39A6E), Color(0xFF87563D), Color(0xFF33241F)),
-                center = p(80f, 49f),
-                radius = 26f * unit
-            ),
-            topLeft = p(57f, 34f),
-            size = Size(46f * sx, 36f * sy)
+            Brush.radialGradient(listOf(Color(0xFFD39A6E), Color(0xFF87563D), Color(0xFF33241F)), center = p(80f, 49f), radius = 26f * unit),
+            topLeft = p(57f, 34f), size = Size(46f * sx, 36f * sy)
         )
-
-        // Fine body hairs and abdomen markings.
         for (i in 0..10) {
             val x = 66f + i * 3.1f
             val y = if (i % 2 == 0) 68f else 76f
-            drawLine(Color(0x99E0B18A), p(x, y), p(x - 3f, y + 5f), strokeWidth = 1.0f * unit)
+            drawLine(Color(0x99E0B18A), p(x, y), p(x - 3f, y + 5f), 1f * unit)
         }
         for (i in 0..7) {
             val x = 64f + i * 4.4f
-            drawLine(Color(0xAAE2B994), p(x, 42f), p(x - 3f, 37f), strokeWidth = 1.1f * unit)
+            drawLine(Color(0xAAE2B994), p(x, 42f), p(x - 3f, 37f), 1.1f * unit)
         }
-
-        // Large forward-facing principal eyes plus smaller secondary eyes.
         listOf(Offset(69f, 45f), Offset(91f, 45f)).forEach { eye ->
-            drawCircle(Color(0xFF120F12), radius = 11.4f * unit, center = p(eye.x, eye.y))
-            drawCircle(Color(0xFF33404A), radius = 8.8f * unit, center = p(eye.x, eye.y))
-            drawCircle(Color(0xFF05070A), radius = 7.0f * unit, center = p(eye.x, eye.y))
-            drawCircle(Color(0xFFE9F5F4), radius = 2.1f * unit, center = p(eye.x - 2.5f, eye.y - 3f))
+            drawCircle(Color(0xFF120F12), 11.4f * unit, p(eye.x, eye.y))
+            drawCircle(Color(0xFF33404A), 8.8f * unit, p(eye.x, eye.y))
+            drawCircle(Color(0xFF05070A), 7f * unit, p(eye.x, eye.y))
+            drawCircle(Color(0xFFE9F5F4), 2.1f * unit, p(eye.x - 2.5f, eye.y - 3f))
         }
-        drawCircle(Color(0xFF21191A), radius = 4.5f * unit, center = p(57f, 39f))
-        drawCircle(Color(0xFF21191A), radius = 4.5f * unit, center = p(103f, 39f))
-        drawCircle(Color(0xFFB7DAD5), radius = 1.1f * unit, center = p(56f, 38f))
-        drawCircle(Color(0xFFB7DAD5), radius = 1.1f * unit, center = p(102f, 38f))
-
-        // Small pedipalps at the front of the cephalothorax.
-        drawLine(Color(0xFFD5A17C), p(70f, 59f), p(63f, 65f), strokeWidth = 3.2f * unit, cap = StrokeCap.Round)
-        drawLine(Color(0xFFD5A17C), p(90f, 59f), p(97f, 65f), strokeWidth = 3.2f * unit, cap = StrokeCap.Round)
+        drawCircle(Color(0xFF21191A), 4.5f * unit, p(57f, 39f))
+        drawCircle(Color(0xFF21191A), 4.5f * unit, p(103f, 39f))
+        drawCircle(Color(0xFFB7DAD5), 1.1f * unit, p(56f, 38f))
+        drawCircle(Color(0xFFB7DAD5), 1.1f * unit, p(102f, 38f))
+        drawLine(Color(0xFFD5A17C), p(70f, 59f), p(63f, 65f), 3.2f * unit, cap = StrokeCap.Round)
+        drawLine(Color(0xFFD5A17C), p(90f, 59f), p(97f, 65f), 3.2f * unit, cap = StrokeCap.Round)
     }
 }
 
 @Composable
-private fun StatusPanel() {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(18.dp)).background(Panel).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun StatusPanel(state: GameState, onPractice: () -> Unit, onOpenGame: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(18.dp)
     ) {
-        SpiderMascot(modifier = Modifier.size(width = 112.dp, height = 88.dp))
-        Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text("YOUR SPIDER IS RESTING", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("A little hunter is getting ready.", color = Muted, fontSize = 10.sp)
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            SpiderMascot(Modifier.size(width = 102.dp, height = 82.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(if (state.profile.mischiefPaused) "SPIDER IS RESTING" else "YOUR SPIDER IS STALKING", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(state.lastMessage, color = Muted, fontSize = 10.sp, maxLines = 2)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Button(
+                        onClick = onPractice,
+                        enabled = !state.profile.mischiefPaused && state.activeHiddenApps.isEmpty(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Night)
+                    ) { Text("Practice hunt", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = onOpenGame,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Panel2)
+                    ) { Text("My spider", fontSize = 10.sp) }
+                }
+            }
         }
-        Text("LV 01", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun HuntPanel(
+    apps: List<LauncherApp>,
+    state: GameState,
+    onRevealClue: () -> Unit,
+    onChoose: (String) -> Unit,
+    onOpenDrawer: () -> Unit
+) {
+    val appById = remember(apps) { apps.associateBy { it.stableId } }
+    val choices = state.huntChoiceIds.mapNotNull(appById::get)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SpiderMascot(Modifier.size(width = 86.dp, height = 66.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("THE SPIDER STOLE AN ICON!", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text("Which app did it hide?", color = Muted, fontSize = 11.sp)
+                }
+                Text("HUNT", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+            if (state.clueRevealed) {
+                val target = state.activeHiddenApps.firstOrNull()
+                Text(
+                    target?.let { "CLUE  •  The app begins with “${it.appLabel.firstOrNull()?.uppercaseChar() ?: '?'}”." } ?: "No clue available.",
+                    color = Accent,
+                    fontSize = 11.sp
+                )
+            } else {
+                Text("Catch the spider to earn XP and coins. A free clue is available.", color = Muted, fontSize = 11.sp)
+            }
+            choices.forEach { app ->
+                Button(
+                    onClick = { onChoose(app.stableId) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Panel2),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(app.label, color = Color.White, modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
+                    Text("Choose", color = Accent, fontSize = 10.sp)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onRevealClue, enabled = !state.clueRevealed, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Night)) {
+                    Text("Reveal free clue")
+                }
+                Button(onClick = onOpenDrawer, colors = ButtonDefaults.buttonColors(containerColor = Panel2)) {
+                    Text("Open app drawer")
+                }
+            }
+            Text(state.lastMessage, color = Muted, fontSize = 10.sp)
+        }
     }
 }
 
@@ -362,12 +542,15 @@ private fun AppGrid(
     search: String,
     draggedId: String?,
     dragOffset: Offset,
+    hiddenIds: Set<String>,
+    onRecover: (LauncherApp) -> Unit,
     onBounds: (String, androidx.compose.ui.geometry.Rect) -> Unit,
     onDragStart: (String) -> Unit,
     onDrag: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onLaunch: (LauncherApp) -> Unit,
-    loading: Boolean
+    loading: Boolean,
+    enableDrag: Boolean
 ) {
     val visibleApps = remember(apps, search) {
         if (search.isBlank()) apps else apps.filter { it.label.contains(search, ignoreCase = true) }
@@ -384,12 +567,14 @@ private fun AppGrid(
             modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.dp),
             horizontalArrangement = Arrangement.spacedBy(spacing.dp),
             verticalArrangement = Arrangement.spacedBy((spacing + 8).dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 18.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 18.dp)
         ) {
             items(visibleApps, key = { it.stableId }) { app ->
                 val isDragged = draggedId == app.stableId
                 AppTile(
                     app = app,
+                    isHidden = app.stableId in hiddenIds,
+                    onRecover = { onRecover(app) },
                     modifier = Modifier
                         .onGloballyPositioned { onBounds(app.stableId, it.boundsInRoot()) }
                         .graphicsLayer {
@@ -400,14 +585,11 @@ private fun AppGrid(
                                 scaleY = 1.08f
                             }
                         }
-                        .pointerInput(app.stableId, search) {
-                            if (search.isBlank()) {
+                        .pointerInput(app.stableId, search, enableDrag) {
+                            if (enableDrag && search.isBlank()) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { onDragStart(app.stableId) },
-                                    onDrag = { change, amount ->
-                                        change.consume()
-                                        onDrag(amount)
-                                    },
+                                    onDrag = { change, amount -> change.consume(); onDrag(amount) },
                                     onDragEnd = onDragEnd,
                                     onDragCancel = onDragEnd
                                 )
@@ -421,35 +603,36 @@ private fun AppGrid(
 }
 
 @Composable
-private fun AppTile(app: LauncherApp, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val bitmap = remember(app.stableId) {
-        runCatching { app.icon.toBitmap(112, 112).asImageBitmap() }.getOrNull()
-    }
+private fun AppTile(
+    app: LauncherApp,
+    isHidden: Boolean,
+    onRecover: () -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val bitmap = remember(app.stableId) { runCatching { app.icon.toBitmap(112, 112).asImageBitmap() }.getOrNull() }
     Column(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
-            .padding(vertical = 5.dp, horizontal = 2.dp),
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).padding(vertical = 5.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier.size(54.dp).shadow(8.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
-                .background(Panel2),
+                .background(Panel2).clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            if (bitmap != null) {
-                androidx.compose.foundation.Image(bitmap, contentDescription = app.label, modifier = Modifier.fillMaxSize().padding(5.dp))
-            } else {
-                Text(app.label.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            }
+            if (bitmap != null) Image(bitmap, contentDescription = app.label, modifier = Modifier.fillMaxSize().padding(5.dp))
+            else Text(app.label.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(7.dp))
-        Text(
-            app.label,
-            color = Color(0xFFE7ECF2),
-            fontSize = 10.sp,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-            fontWeight = FontWeight.Medium
-        )
+        Text(app.label, color = Color(0xFFE7ECF2), fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center, fontWeight = FontWeight.Medium)
+        if (isHidden) {
+            Button(
+                onClick = onRecover,
+                modifier = Modifier.padding(top = 3.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Night)
+            ) { Text("Recover", fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+        }
     }
 }
 
@@ -464,7 +647,7 @@ private fun Dock(apps: List<LauncherApp>, onLaunch: (LauncherApp) -> Unit) {
         apps.forEach { app ->
             val bitmap = remember(app.stableId) { runCatching { app.icon.toBitmap(96, 96).asImageBitmap() }.getOrNull() }
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).clickable { onLaunch(app) }, contentAlignment = Alignment.Center) {
-                if (bitmap != null) androidx.compose.foundation.Image(bitmap, app.label, Modifier.fillMaxSize().padding(4.dp))
+                if (bitmap != null) Image(bitmap, app.label, Modifier.fillMaxSize().padding(4.dp))
                 else Text(app.label.take(1), color = Color.White)
             }
         }
@@ -497,30 +680,159 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit) {
 }
 
 @Composable
-private fun SettingsPanel(columns: Int, spacing: Int, onColumns: (Int) -> Unit, onSpacing: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Text("WORKSPACE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+private fun GameDashboard(
+    state: GameState,
+    apps: List<LauncherApp>,
+    onPractice: () -> Unit,
+    onRevealClue: () -> Unit,
+    onChoose: (String) -> Unit,
+    onRecoverAll: () -> Unit
+) {
+    val profile = state.profile
+    val choices = remember(apps, state.huntChoiceIds) {
+        val byId = apps.associateBy { it.stableId }
+        state.huntChoiceIds.mapNotNull(byId::get)
+    }
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.padding(18.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SpiderMascot(Modifier.size(width = 105.dp, height = 82.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("LEVEL ${profile.level}", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(profile.evolution, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                        Text("${profile.experience} XP  •  ${profile.coins} coins", color = Muted, fontSize = 11.sp)
+                    }
+                }
+                val progress = (profile.experience % Progression.XP_PER_LEVEL) / Progression.XP_PER_LEVEL.toFloat()
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                    color = Accent,
+                    trackColor = Panel2
+                )
+                Text("${Progression.experienceToNextLevel(profile.experience)} XP to next level", color = Muted, fontSize = 10.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatCard("Hunts won", profile.successfulHunts.toString(), Modifier.weight(1f))
+            StatCard("Hunts missed", profile.failedHunts.toString(), Modifier.weight(1f))
+            StatCard("Hidden now", state.activeHiddenApps.size.toString(), Modifier.weight(1f))
+        }
+        if (state.activeHuntTargetId != null) {
+            HuntPanel(
+                apps = apps,
+                state = state,
+                onRevealClue = onRevealClue,
+                onChoose = onChoose,
+                onOpenDrawer = onRecoverAll
+            )
+        } else {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("TRAIN YOUR SPIDER", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                    Text("Start a practice hunt to learn the recovery loop and earn progression rewards.", color = Muted, fontSize = 12.sp)
+                    Button(
+                        onClick = onPractice,
+                        enabled = !profile.mischiefPaused && state.activeHiddenApps.isEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Night)
+                    ) { Text("Start practice hunt") }
+                }
+            }
+        }
+        if (state.activeHiddenApps.isNotEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("HIDDEN APPS", color = Danger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    state.activeHiddenApps.forEach { record ->
+                        Text("${record.appLabel}  •  always recoverable in Apps", color = Color.White, fontSize = 12.sp)
+                    }
+                    Button(onClick = onRecoverAll, colors = ButtonDefaults.buttonColors(containerColor = Panel2)) {
+                        Text("Restore every hidden app")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(value, color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Black)
+            Text(label, color = Muted, fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+private fun SettingsPanel(
+    columns: Int,
+    spacing: Int,
+    apps: List<LauncherApp>,
+    state: GameState,
+    onColumns: (Int) -> Unit,
+    onSpacing: (Int) -> Unit,
+    onPause: (Boolean) -> Unit,
+    onChaos: (Int) -> Unit,
+    onToggleProtected: (String) -> Unit,
+    onRestoreAll: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("WORKSPACE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Grid columns", color = Color.White, modifier = Modifier.weight(1f))
                     Text("$columns", color = Accent, fontWeight = FontWeight.Bold)
                 }
-                Slider(value = columns.toFloat(), onValueChange = { onColumns(it.roundToInt().coerceIn(3, 6)) }, valueRange = 3f..6f, steps = 2)
+                Slider(value = columns.toFloat(), onValueChange = { onColumns(it.toInt().coerceIn(3, 6)) }, valueRange = 3f..6f, steps = 2)
                 HorizontalDivider(color = Panel2)
-                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Icon spacing", color = Color.White, modifier = Modifier.weight(1f))
                     Text("${spacing}dp", color = Accent, fontWeight = FontWeight.Bold)
                 }
-                Slider(value = spacing.toFloat(), onValueChange = { onSpacing(it.roundToInt().coerceIn(4, 28)) }, valueRange = 4f..28f, steps = 5)
+                Slider(value = spacing.toFloat(), onValueChange = { onSpacing(it.toInt().coerceIn(4, 28)) }, valueRange = 4f..28f, steps = 5)
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("GAMEPLAY", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Text("Spider behaviour is not active in this foundation build.", color = Color.White, fontSize = 13.sp)
-                Text("Adaptive theft, hunt recovery and spider progression will be added in later milestones.", color = Muted, fontSize = 11.sp)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("SPIDER BEHAVIOUR", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Pause all mischief", color = Color.White, fontSize = 13.sp)
+                        Text("Stops automatic encounters and thefts.", color = Muted, fontSize = 10.sp)
+                    }
+                    Switch(checked = state.profile.mischiefPaused, onCheckedChange = onPause)
+                }
+                HorizontalDivider(color = Panel2)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Mischief intensity", color = Color.White, modifier = Modifier.weight(1f))
+                    Text(state.profile.chaosPreference.toString(), color = Accent, fontWeight = FontWeight.Bold)
+                }
+                Slider(value = state.profile.chaosPreference.toFloat(), onValueChange = { onChaos(it.toInt().coerceIn(1, 5)) }, valueRange = 1f..5f, steps = 3)
+                Text("Higher intensity makes encounters more likely. Cooldowns still apply.", color = Muted, fontSize = 10.sp)
+                Button(onClick = onRestoreAll, colors = ButtonDefaults.buttonColors(containerColor = Panel2)) {
+                    Text("Restore all hidden apps")
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("PROTECTED APPS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text("Protected apps are never eligible for spider theft. Apps remain launchable from the drawer.", color = Muted, fontSize = 10.sp)
+                apps.take(10).forEach { app ->
+                    val isDefault = app.packageName in TheftPolicy.defaultProtectedPackages || isCriticalAppLabel(app.label)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(app.label, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Checkbox(
+                            checked = isDefault || app.packageName in state.protectedPackages,
+                            enabled = !isDefault,
+                            onCheckedChange = { onToggleProtected(app.packageName) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -529,12 +841,13 @@ private fun SettingsPanel(columns: Int, spacing: Int, onColumns: (Int) -> Unit, 
 @Composable
 private fun BottomBar(tab: LauncherTab, onSelect: (LauncherTab) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(Color(0xFF10151D)).padding(horizontal = 22.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().background(Color(0xFF10151D)).padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically
     ) {
         BottomItem("Home", Icons.Default.Home, tab == LauncherTab.HOME) { onSelect(LauncherTab.HOME) }
         BottomItem("Apps", Icons.Default.Apps, tab == LauncherTab.APPS) { onSelect(LauncherTab.APPS) }
+        BottomItem("Spider", Icons.Default.Star, tab == LauncherTab.GAME) { onSelect(LauncherTab.GAME) }
         BottomItem("Settings", Icons.Default.Settings, tab == LauncherTab.SETTINGS) { onSelect(LauncherTab.SETTINGS) }
     }
 }
@@ -542,7 +855,7 @@ private fun BottomBar(tab: LauncherTab, onSelect: (LauncherTab) -> Unit) {
 @Composable
 private fun BottomItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
     Column(
-        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 5.dp),
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 15.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(icon, contentDescription = label, tint = if (selected) Accent else Muted, modifier = Modifier.size(20.dp))
