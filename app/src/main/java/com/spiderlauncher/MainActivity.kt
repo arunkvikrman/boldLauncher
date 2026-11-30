@@ -170,13 +170,19 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
 
     val orderedApps = apps.toList()
     val activeHidden = gameState.activeHiddenApps
-    val hiddenHomeIds = remember(activeHidden) {
-        activeHidden.filter { it.hidingType != HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER }
-            .mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
+    val fetchingId = gameState.activeHuntTargetId.takeIf { it != null && spiderState != SpiderState.REST }
+    val activeTargetRecord = activeHidden.firstOrNull { "${it.packageName}/${it.activityClassName}" == gameState.activeHuntTargetId }
+    val hiddenHomeIds = remember(activeHidden, fetchingId) {
+        activeHidden.filter {
+            it.hidingType != HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER &&
+                "${it.packageName}/${it.activityClassName}" != fetchingId
+        }.mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
     }
-    val hiddenDrawerIds = remember(activeHidden) {
-        activeHidden.filter { it.hidingType == HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER }
-            .mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
+    val hiddenDrawerIds = remember(activeHidden, fetchingId) {
+        activeHidden.filter {
+            it.hidingType == HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER &&
+                "${it.packageName}/${it.activityClassName}" != fetchingId
+        }.mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
     }
     val homeApps = remember(orderedApps, hiddenHomeIds) {
         orderedApps.filterNot { it.stableId in hiddenHomeIds }
@@ -214,7 +220,10 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                 practice = practice,
                 fromAppDrawer = fromDrawer,
                 originalPage = if (fromDrawer) 0 else currentPage
-            )?.let { gameState = it }
+            )?.let {
+                gameState = it
+                spiderState = SpiderState.IDLE
+            }
         }
     }
 
@@ -321,6 +330,8 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                     AppGrid(
                         apps = pageApps,
                         columns = columns,
+                        fetchingId = fetchingId,
+                        spiderState = spiderState,
                         spacing = spacing,
                         search = "",
                         draggedId = draggedId,
@@ -385,12 +396,10 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                             onOpenDrawer = {}
                         )
                     }
-                    val drawerThefts = gameState.activeHiddenApps.filter {
-                        it.hidingType == HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER
-                    }
-                    if (drawerThefts.isNotEmpty()) {
+                    val stolenRecords = gameState.activeHiddenApps
+                    if (stolenRecords.isNotEmpty()) {
                         DrawerRecoveryPanel(
-                            records = drawerThefts,
+                            records = stolenRecords,
                             apps = apps,
                             onRecover = { id -> gameState = gameStore.recoverFromAppDrawer(id, System.currentTimeMillis()) },
                             onLaunch = { app -> repository.launch(app) }
@@ -399,6 +408,8 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                     AppGrid(
                         apps = drawerApps,
                         columns = columns,
+                        fetchingId = fetchingId,
+                        spiderState = spiderState,
                         spacing = spacing,
                         search = search,
                         draggedId = null,
@@ -669,13 +680,16 @@ private fun DrawerRecoveryPanel(
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("THE SPIDER'S STASH", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
-            Text("These icons were snatched from the app drawer. Restore them for free, or open the app directly.", color = Muted, fontSize = 10.sp)
+            Text("Every stolen icon is listed here. Restore it for free, or open the installed app directly.", color = Muted, fontSize = 10.sp)
             records.forEach { record ->
                 val app = apps.firstOrNull { it.stableId == "${record.packageName}/${record.activityClassName}" }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(record.appLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Hidden by spider", color = Muted, fontSize = 9.sp)
+                        Text(
+                            if (record.hidingType == HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER) "Taken from app drawer" else "Taken from Home screen",
+                            color = Muted, fontSize = 9.sp
+                        )
                     }
                     if (app != null) {
                         Button(
@@ -712,6 +726,8 @@ private fun AppGrid(
     columns: Int,
     spacing: Int,
     search: String,
+    fetchingId: String? = null,
+    spiderState: SpiderState = SpiderState.REST,
     draggedId: String?,
     dragOffset: Offset,
     hiddenIds: Set<String>,
@@ -746,6 +762,8 @@ private fun AppGrid(
                 AppTile(
                     app = app,
                     isHidden = app.stableId in hiddenIds,
+                    beingFetched = app.stableId == fetchingId && spiderState != SpiderState.REST,
+                    spiderState = spiderState,
                     onRecover = { onRecover(app) },
                     modifier = Modifier
                         .onGloballyPositioned { onBounds(app.stableId, it.boundsInRoot()) }
@@ -778,6 +796,8 @@ private fun AppGrid(
 private fun AppTile(
     app: LauncherApp,
     isHidden: Boolean,
+    beingFetched: Boolean = false,
+    spiderState: SpiderState = SpiderState.REST,
     onRecover: () -> Unit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -792,8 +812,29 @@ private fun AppTile(
                 .background(Panel2).clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            if (bitmap != null) Image(bitmap, contentDescription = app.label, modifier = Modifier.fillMaxSize().padding(5.dp))
-            else Text(app.label.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            if (bitmap != null) Image(
+                bitmap,
+                contentDescription = app.label,
+                modifier = Modifier.fillMaxSize().padding(5.dp).graphicsLayer {
+                    alpha = if (beingFetched) 0.48f else 1f
+                    scaleX = if (beingFetched) 0.88f else 1f
+                    scaleY = if (beingFetched) 0.88f else 1f
+                }
+            ) else Text(app.label.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            if (beingFetched) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawLine(
+                        Color(0xCCB9E9DC),
+                        Offset(size.width * 0.52f, size.height * 0.12f),
+                        Offset(size.width * 0.78f, size.height * 0.75f),
+                        strokeWidth = 1.4.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                Box(Modifier.align(Alignment.BottomEnd).size(34.dp)) {
+                    SpiderMascot(Modifier.fillMaxSize(), spiderState)
+                }
+            }
         }
         Spacer(Modifier.height(7.dp))
         Text(app.label, color = Color(0xFFE7ECF2), fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center, fontWeight = FontWeight.Medium)
