@@ -48,3 +48,16 @@ The current small workspace preference store uses `SharedPreferences` to keep th
 ## Build validation status
 
 The source scaffold was generated and reviewed, but an APK build has **not** been run in this workspace because an Android SDK and Gradle installation are not available here. Android Studio should perform the first full dependency resolution and compile. Resolve any environment-specific Gradle/SDK setup prompts before running on a device.
+
+
+## Build an APK with GitHub Actions
+
+A workflow is provided at `.github/workflows/android-apk.yml`.
+
+1. Open the repository on GitHub and select **Actions**.
+2. Open **Build Android APK**. The first run starts automatically after a push to `main`. You can also select **Run workflow** to start one manually.
+3. Open the completed run. Under **Artifacts**, download `spider-launcher-debug-apk`.
+4. Extract the downloaded ZIP. It contains `app-debug.apk`.
+5. Transfer the APK to your Android phone and install it. Android may ask you to allow installation from that source.
+
+The artifact is a **debug APK** for testing, not a signed Play Store release. The workflow runs the unit tests before packaging the APK. A failed run will show the Gradle error in its build log.
