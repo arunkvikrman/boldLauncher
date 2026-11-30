@@ -303,7 +303,7 @@ fun SpiderWorldOverlay(
                 phase = phase,
                 iconX = iconX,
                 iconY = iconY,
-                showIcon = carried && phase in setOf(MotionPhase.CARRY, MotionPhase.THROW, MotionPhase.HIDE, MotionPhase.DONE),
+                showIcon = carried && phase in setOf(MotionPhase.CARRY, MotionPhase.THROW, MotionPhase.HIDE, MotionPhase.ESCAPE, MotionPhase.DONE),
                 showSilk = carried && phase == MotionPhase.CARRY,
                 time = elapsedTotal
             )
