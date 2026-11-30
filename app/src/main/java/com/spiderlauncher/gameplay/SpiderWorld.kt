@@ -13,6 +13,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -75,8 +78,10 @@ fun SpiderWorldOverlay(
     onIconCarried: (Boolean) -> Unit
 ) {
     var frame by remember { mutableStateOf(SpiderFrame()) }
+    var viewport by remember { mutableStateOf(Size.Zero) }
+    val density = LocalDensity.current.density
 
-    LaunchedEffect(enabled, targetId, targetBounds, targetIcon) {
+    LaunchedEffect(enabled, targetId, targetBounds, targetIcon, viewport) {
         if (!enabled) {
             frame = SpiderFrame()
             onSpiderState(SpiderState.REST)
@@ -84,8 +89,8 @@ fun SpiderWorldOverlay(
             return@LaunchedEffect
         }
 
-        var width = 0f
-        var height = 0f
+        var width = viewport.width
+        var height = viewport.height
         var lastNanos = 0L
         var phase = if (targetId != null && targetBounds != null) MotionPhase.APPROACH else MotionPhase.ROAM
         var phaseStarted = 0f
@@ -99,7 +104,6 @@ fun SpiderWorldOverlay(
         var destination = Offset.Zero
         var lastReportedState = SpiderState.REST
         var lastReportedCarry = false
-        val density = androidx.compose.ui.platform.LocalDensity.current.density
         val margin = 42f * density
         val spiderRadius = 22f * density
         val iconSize = 46f * density
@@ -138,6 +142,8 @@ fun SpiderWorldOverlay(
             val dt = if (lastNanos == 0L) 0f else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.04f)
             lastNanos = nanos
             elapsedTotal += dt
+            width = viewport.width
+            height = viewport.height
             val canvasWidth = width
             val canvasHeight = height
 
@@ -303,9 +309,7 @@ fun SpiderWorldOverlay(
     }
 
     Box(modifier = modifier) {
-        Canvas(Modifier.fillMaxSize()) {
-            // Publish dimensions into the animation loop without retaining a View.
-            // The loop reads the most recent dimensions on the next frame.
+        Canvas(Modifier.fillMaxSize().onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }) {
             drawSpiderWorld(frame, targetIcon, 46.dp.toPx())
         }
     }
