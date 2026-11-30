@@ -1,4 +1,4 @@
-# Launcher — Android MVP foundation
+# Spider Launcher — Android MVP foundation
 
 A native Android launcher foundation for the Spider Launcher product. This first implementation milestone focuses on a usable home activity, launchable-app discovery, app launching, a customizable grid, a simple dock, search, and locally persisted workspace order/settings.
 
