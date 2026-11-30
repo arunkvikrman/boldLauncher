@@ -177,13 +177,13 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
     val hiddenHomeIds = remember(activeHidden, fetchingId, iconCarried) {
         activeHidden.filter {
             it.hidingType != HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER &&
-                ("${it.packageName}/${it.activityClassName}" != fetchingId || !iconCarried)
+                ("${it.packageName}/${it.activityClassName}" != fetchingId || iconCarried)
         }.mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
     }
     val hiddenDrawerIds = remember(activeHidden, fetchingId, iconCarried) {
         activeHidden.filter {
             it.hidingType == HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER &&
-                ("${it.packageName}/${it.activityClassName}" != fetchingId || !iconCarried)
+                ("${it.packageName}/${it.activityClassName}" != fetchingId || iconCarried)
         }.mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
     }
     val homeApps = remember(orderedApps, hiddenHomeIds) {
