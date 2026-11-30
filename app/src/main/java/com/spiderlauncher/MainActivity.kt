@@ -782,6 +782,7 @@ private fun GameDashboard(
             HuntPanel(
                 apps = apps,
                 state = state,
+                spiderState = spiderState,
                 onRevealClue = onRevealClue,
                 onChoose = onChoose,
                 onOpenDrawer = onOpenApps
