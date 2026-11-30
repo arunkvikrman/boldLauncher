@@ -32,8 +32,8 @@ The repository includes Gradle wrapper properties. If your checkout does not inc
 - Kotlin + Jetpack Compose
 - Android Gradle Plugin 9.5.0
 - Kotlin Compose compiler plugin 2.4.20
-- Compose BOM 2026.09.00
-- `compileSdk 37`, `targetSdk 36`, `minSdk 26`
+- Compose BOM 2026.04.01
+- `compileSdk 36`, `targetSdk 36`, `minSdk 26`
 
 The current small workspace preference store uses `SharedPreferences` to keep the first milestone lightweight. Before gameplay persistence is added, move workspace and game event data to Room with transactional icon-theft/recovery operations. Do not persist hidden-app state only in UI memory.
 
