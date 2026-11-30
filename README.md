@@ -1,63 +1,53 @@
-# Spider Launcher — Android MVP foundation
+# Spider Launcher
 
-A native Android launcher foundation for the Spider Launcher product. This first implementation milestone focuses on a usable home activity, launchable-app discovery, app launching, a customizable grid, a simple dock, search, and locally persisted workspace order/settings.
+A native Android launcher with a jumping-spider companion and an opt-in, adaptive mischief game. The app is local-first and does not require an account or backend.
 
-## Current implementation
+## What is implemented
 
-- Registers `MainActivity` as an Android Home activity (`ACTION_MAIN`, `CATEGORY_HOME`, `CATEGORY_DEFAULT`).
-- Discovers launchable activities using a launcher-intent query and a matching `<queries>` declaration.
-- Launches apps using explicit component intents.
-- Provides Home, Apps, and Settings surfaces.
-- Supports 3–6 grid columns and adjustable icon spacing.
-- Supports long-press drag-and-drop reordering on the Home surface.
-- Persists order, columns, and spacing locally.
-- Excludes Spider Launcher itself from the app grid.
+- Android Home launcher activity and installed-app discovery.
+- Home grid, app drawer/search, dock, long-press reordering, and grid spacing controls.
+- Original jumping-spider mascot rendered with Compose Canvas and a subtle idle animation.
+- Local game-profile persistence for XP, coins, hunts, encounter history, pause state, chaos preference, protected packages, and hidden-app recovery records.
+- Adaptive, foreground-only encounter scheduler with cooldowns and an immediate pause control.
+- Practice hunt flow, multiple-choice hunt, free clue, XP/coin rewards, level progression, and four evolution tiers.
+- Temporary Home-screen hiding of one eligible app at a time. The app remains launchable from the Apps drawer and has a dedicated Recover action.
+- Restore-all recovery control and user-protected app list.
+- Safety rules exclude Phone, Settings, emergency/SOS, critical system functions, and user-protected packages. The game never uninstalls apps or changes third-party app permissions.
 
-## Not implemented yet
+## Important behaviour
 
-This is the launcher foundation, not the complete game. There is no spider animation asset, theft/hiding engine, clue flow, catch mini-game, rewards, ads, widget host, or Room database yet. Those are subsequent milestones. The status panel explicitly labels the spider engine as inactive.
+Automatic encounters are evaluated only while the launcher Home screen is resumed and visible. The scheduler stops while the user is in Apps, Spider, or Settings, while dragging icons, when an encounter is active, or when mischief is paused. It has no background service.
 
-## Build
+The first encounter is intentionally not immediate. To test the loop without waiting, open **Home** and tap **Practice hunt**. A hidden app can always be recovered in **Apps** using its Recover button or by selecting **Restore all hidden apps**.
 
-1. Open this folder in Android Studio with JDK 17 or newer.
-2. Install Android SDK Platform 37 and Build Tools 36/37 as required by the selected Android Gradle Plugin.
-3. Allow Gradle sync to download dependencies.
-4. Run the `app` configuration on an Android device or emulator (API 26+).
-5. Press Home and choose **Spider Launcher** when Android asks for the default Home app.
+## Build an APK
 
-The repository includes Gradle wrapper properties. If your checkout does not include the wrapper launcher JAR/scripts, use Android Studio's Gradle integration or generate wrapper scripts with a local Gradle 9.6.0 installation.
+GitHub Actions builds and tests a debug APK on every push to `main`:
 
-## Technical choices
+1. Open the repository's **Actions** tab.
+2. Open the latest **Build Android APK** run and wait for Success.
+3. Under **Artifacts**, download `spider-launcher-debug-apk`.
+4. Extract the ZIP and install `app-debug.apk`.
 
-- Kotlin + Jetpack Compose
-- Android Gradle Plugin 9.5.0
-- Kotlin Compose compiler plugin 2.4.20
-- Compose BOM 2026.04.01
-- `compileSdk 36`, `targetSdk 36`, `minSdk 26`
+The workflow caches the generated debug signing key so subsequent test builds can update the same installation. The first APK produced after enabling this cache may have a different signing key from an earlier pre-cache APK. If Android refuses the first update due to a signature mismatch, uninstall the older test APK once, then install the new one. Future cached builds should update in place.
 
-The current small workspace preference store uses `SharedPreferences` to keep the first milestone lightweight. Before gameplay persistence is added, move workspace and game event data to Room with transactional icon-theft/recovery operations. Do not persist hidden-app state only in UI memory.
+Debug APKs are for device testing, not Play Store distribution. Production release signing, privacy review, accessibility testing, and OEM/device validation are still required.
 
-## Product rules carried into implementation
+## Current architecture and known MVP limits
 
-- No app is uninstalled or modified by gameplay.
-- The app drawer remains a recovery route for every launchable app.
-- Protected/critical apps will be excluded from future theft eligibility.
-- Ads are not included in this foundation build.
-- Spider simulation must pause when the launcher is not visible.
+- Kotlin, Jetpack Compose, Android Gradle Plugin 9.5.0, JDK 17.
+- `compileSdk 36`, `targetSdk 36`, `minSdk 26`.
+- Preferences and a single JSON game-state document currently use local SharedPreferences. A Room database with transactional workspace/recovery operations is the next persistence hardening step.
+- Current hiding affects the launcher's Home grid only; the app is still available in the Apps drawer and Android package state is never changed.
+- Spider character currently has a procedural Canvas idle animation. Dedicated crawl/jump/steal/hide/capture animation assets and more complex encounter choreography remain future work.
+- Home workspace currently uses one primary grid page. Multi-page workspace, folders, widget hosting, and wallpaper customization are not yet implemented.
+- No ads, analytics, cloud sync, accounts, or remote telemetry are included.
+- Every generated APK must pass the repository CI workflow before it is treated as installable.
 
-## Build validation status
+## Repository layout
 
-The source scaffold was generated and reviewed, but an APK build has **not** been run in this workspace because an Android SDK and Gradle installation are not available here. Android Studio should perform the first full dependency resolution and compile. Resolve any environment-specific Gradle/SDK setup prompts before running on a device.
-
-
-## Build an APK with GitHub Actions
-
-A workflow is provided at `.github/workflows/android-apk.yml`.
-
-1. Open the repository on GitHub and select **Actions**.
-2. Open **Build Android APK**. The first run starts automatically after a push to `main`. You can also select **Run workflow** to start one manually.
-3. Open the completed run. Under **Artifacts**, download `spider-launcher-debug-apk`.
-4. Extract the downloaded ZIP. It contains `app-debug.apk`.
-5. Transfer the APK to your Android phone and install it. Android may ask you to allow installation from that source.
-
-The artifact is a **debug APK** for testing, not a signed Play Store release. The workflow runs the unit tests before packaging the APK. A failed run will show the Gradle error in its build log.
+- `app/src/main/java/com/spiderlauncher/launcher`: app discovery and workspace ordering.
+- `app/src/main/java/com/spiderlauncher/gameplay`: state machine, adaptive encounter scheduler, theft policy, game profile, progression, and local persistence.
+- `app/src/main/java/com/spiderlauncher/data`: launcher preference storage.
+- `app/src/test`: unit tests for domain rules.
+- `PRODUCT_SPEC.md`: product decisions, invariants, and planned capabilities.

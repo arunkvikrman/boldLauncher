@@ -125,7 +125,9 @@ class GameStore(context: Context) {
                     profile = current.profile.copy(
                         experience = current.profile.experience + Progression.HUNT_XP_REWARD,
                         coins = current.profile.coins + Progression.HUNT_COIN_REWARD,
-                        successfulHunts = current.profile.successfulHunts + 1
+                        successfulHunts = current.profile.successfulHunts + 1,
+                        consecutiveSuccessfulHunts = current.profile.consecutiveSuccessfulHunts + 1,
+                        consecutiveFailedHunts = 0
                     ),
                     hiddenApps = current.hiddenApps.map {
                         if (it.packageName == record.packageName &&
@@ -141,7 +143,9 @@ class GameStore(context: Context) {
             } else {
                 result = HuntResult.MISSED
                 current.copy(
-                    profile = current.profile.copy(failedHunts = current.profile.failedHunts + 1),
+                    profile = current.profile.copy(failedHunts = current.profile.failedHunts + 1,
+                        consecutiveFailedHunts = current.profile.consecutiveFailedHunts + 1,
+                        consecutiveSuccessfulHunts = 0),
                     lastMessage = "The spider escaped your guess. Try again or recover the app from Apps."
                 )
             }
@@ -176,7 +180,7 @@ class GameStore(context: Context) {
         update { current ->
             current.copy(
                 hiddenApps = current.hiddenApps.map { record ->
-                    if (record.isRecovered) record else record.markRecovered(nowEpochMillis)
+                    if (record.isRecovered) record else record.markRecovered(maxOf(nowEpochMillis, record.hiddenAtEpochMillis))
                 },
                 activeHuntTargetId = null,
                 huntChoiceIds = emptyList(),
@@ -201,6 +205,8 @@ class GameStore(context: Context) {
                 .put("coins", profile.coins)
                 .put("successfulHunts", profile.successfulHunts)
                 .put("failedHunts", profile.failedHunts)
+                .put("consecutiveSuccessfulHunts", profile.consecutiveSuccessfulHunts)
+                .put("consecutiveFailedHunts", profile.consecutiveFailedHunts)
                 .put("ignoredEncounters", profile.ignoredEncounters)
                 .put("lastEncounterAt", profile.lastEncounterAtEpochMillis)
                 .put("lastTheftAt", profile.lastTheftAtEpochMillis)
@@ -239,6 +245,8 @@ class GameStore(context: Context) {
                 coins = profileJson.optInt("coins", 0).coerceAtLeast(0),
                 successfulHunts = profileJson.optInt("successfulHunts", 0).coerceAtLeast(0),
                 failedHunts = profileJson.optInt("failedHunts", 0).coerceAtLeast(0),
+                consecutiveSuccessfulHunts = profileJson.optInt("consecutiveSuccessfulHunts", 0).coerceAtLeast(0),
+                consecutiveFailedHunts = profileJson.optInt("consecutiveFailedHunts", 0).coerceAtLeast(0),
                 ignoredEncounters = profileJson.optInt("ignoredEncounters", 0).coerceAtLeast(0),
                 lastEncounterAtEpochMillis = profileJson.optLong("lastEncounterAt", 0L).coerceAtLeast(0L),
                 lastTheftAtEpochMillis = profileJson.optLong("lastTheftAt", 0L).coerceAtLeast(0L),

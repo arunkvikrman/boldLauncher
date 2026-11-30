@@ -159,12 +159,13 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
             "${it.packageName}/${it.activityClassName}"
         }
     }
-    val homeApps = remember(apps.size, gameState.hiddenApps) {
-        apps.filterNot { it.stableId in hiddenIds }
+    val orderedApps = apps.toList()
+    val homeApps = remember(orderedApps, gameState.hiddenApps) {
+        orderedApps.filterNot { it.stableId in hiddenIds }
     }
 
     val startHunt: (Boolean) -> Unit = { practice ->
-        val candidates = homeApps.filter { app ->
+        val candidates = homeApps.take(16).filter { app ->
             TheftPolicy.evaluate(
                 AppTheftCandidate(
                     packageName = app.packageName,
@@ -216,8 +217,8 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                 userBusy = draggedId != null,
                 minutesSinceLastEncounter = elapsedMinutes(profile.lastEncounterAtEpochMillis),
                 minutesSinceLastTheft = elapsedMinutes(profile.lastTheftAtEpochMillis),
-                consecutiveSuccessfulHunts = profile.successfulHunts,
-                consecutiveFailedHunts = profile.failedHunts,
+                consecutiveSuccessfulHunts = profile.consecutiveSuccessfulHunts,
+                consecutiveFailedHunts = profile.consecutiveFailedHunts,
                 ignoredEncounters = profile.ignoredEncounters,
                 recentThefts = gameState.hiddenApps.count { now - it.hiddenAtEpochMillis < 24L * 60L * 60L * 1000L },
                 chaosPreference = profile.chaosPreference
@@ -324,7 +325,8 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                         },
                         onRecoverAll = {
                             gameState = gameStore.restoreAllHiddenApps(System.currentTimeMillis())
-                        }
+                        },
+                        onOpenApps = { tab = LauncherTab.APPS }
                     )
                 }
                 LauncherTab.SETTINGS -> {
@@ -686,7 +688,8 @@ private fun GameDashboard(
     onPractice: () -> Unit,
     onRevealClue: () -> Unit,
     onChoose: (String) -> Unit,
-    onRecoverAll: () -> Unit
+    onRecoverAll: () -> Unit,
+    onOpenApps: () -> Unit
 ) {
     val profile = state.profile
     val choices = remember(apps, state.huntChoiceIds) {
@@ -725,7 +728,7 @@ private fun GameDashboard(
                 state = state,
                 onRevealClue = onRevealClue,
                 onChoose = onChoose,
-                onOpenDrawer = onRecoverAll
+                onOpenDrawer = onOpenApps
             )
         } else {
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {

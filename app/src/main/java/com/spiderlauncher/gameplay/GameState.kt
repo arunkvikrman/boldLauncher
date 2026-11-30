@@ -5,6 +5,8 @@ data class GameProfile(
     val coins: Int = 0,
     val successfulHunts: Int = 0,
     val failedHunts: Int = 0,
+    val consecutiveSuccessfulHunts: Int = 0,
+    val consecutiveFailedHunts: Int = 0,
     val ignoredEncounters: Int = 0,
     val lastEncounterAtEpochMillis: Long = 0L,
     val lastTheftAtEpochMillis: Long = 0L,
@@ -16,6 +18,8 @@ data class GameProfile(
         require(coins >= 0)
         require(successfulHunts >= 0)
         require(failedHunts >= 0)
+        require(consecutiveSuccessfulHunts >= 0)
+        require(consecutiveFailedHunts >= 0)
         require(ignoredEncounters >= 0)
         require(lastEncounterAtEpochMillis >= 0)
         require(lastTheftAtEpochMillis >= 0)
