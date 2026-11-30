@@ -378,6 +378,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                         apps = workspace.dockIds.mapNotNull { id -> homeApps.firstOrNull { it.stableId == id } }.ifEmpty { homeApps.take(4) },
                         fetchingId = fetchingId,
                         spiderState = spiderState,
+                        onBounds = { id, bounds -> itemBounds[id] = bounds },
                         onLaunch = repository::launch
                     )
                 }
@@ -839,23 +840,18 @@ private fun AppTile(
                 bitmap,
                 contentDescription = app.label,
                 modifier = Modifier.fillMaxSize().padding(5.dp).graphicsLayer {
-                    alpha = if (beingFetched) 0.48f else 1f
+                    alpha = if (beingFetched && spiderState == SpiderState.STEAL) 0.62f else 1f
                     scaleX = if (beingFetched) 0.88f else 1f
                     scaleY = if (beingFetched) 0.88f else 1f
                 }
             ) else Text(app.label.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            if (beingFetched) {
+            if (beingFetched && spiderState == SpiderState.APPROACH) {
                 Canvas(Modifier.fillMaxSize()) {
-                    drawLine(
-                        Color(0xCCB9E9DC),
-                        Offset(size.width * 0.52f, size.height * 0.12f),
-                        Offset(size.width * 0.78f, size.height * 0.75f),
-                        strokeWidth = 1.4.dp.toPx(),
-                        cap = StrokeCap.Round
+                    drawCircle(
+                        Color(0xCC72D6B0),
+                        radius = size.minDimension * 0.46f,
+                        style = Stroke(width = 1.8.dp.toPx())
                     )
-                }
-                Box(Modifier.align(Alignment.BottomEnd).size(34.dp)) {
-                    SpiderMascot(Modifier.fillMaxSize(), spiderState)
                 }
             }
         }
@@ -877,6 +873,7 @@ private fun Dock(
     apps: List<LauncherApp>,
     fetchingId: String? = null,
     spiderState: SpiderState = SpiderState.REST,
+    onBounds: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
     onLaunch: (LauncherApp) -> Unit
 ) {
     Row(
@@ -887,7 +884,7 @@ private fun Dock(
     ) {
         apps.forEach { app ->
             val bitmap = remember(app.stableId) { runCatching { app.icon.toBitmap(96, 96).asImageBitmap() }.getOrNull() }
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).clickable { onLaunch(app) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).onGloballyPositioned { onBounds(app.stableId, it.boundsInRoot()) }.clip(RoundedCornerShape(14.dp)).clickable { onLaunch(app) }, contentAlignment = Alignment.Center) {
                 if (bitmap != null) Image(
                     bitmap, app.label,
                     Modifier.fillMaxSize().padding(4.dp).graphicsLayer {

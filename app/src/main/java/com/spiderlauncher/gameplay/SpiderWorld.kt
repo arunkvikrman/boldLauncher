@@ -267,7 +267,6 @@ fun SpiderWorldOverlay(
                     if (elapsedTotal - phaseStarted >= 0.48f) {
                         phase = MotionPhase.ESCAPE
                         phaseStarted = elapsedTotal
-                        reportCarry(false)
                         reportState(SpiderState.ESCAPE)
                     }
                 }
@@ -285,7 +284,7 @@ fun SpiderWorldOverlay(
                 }
                 MotionPhase.DONE -> {
                     // Keep the other spiders roaming; the stolen icon is now in the stash.
-                    val roaming = spiders.drop(1).map { spider ->
+                    val roaming = spiders.map { spider ->
                         val t = elapsedTotal + spider.seed
                         val vx = cos(t) * 40f * density
                         val vy = sin(t * 0.8f) * 40f * density
@@ -295,7 +294,7 @@ fun SpiderWorldOverlay(
                 }
             }
 
-            val visibleSpiders = if (phase == MotionPhase.ESCAPE || phase == MotionPhase.DONE) spiders.drop(1) else spiders
+            val visibleSpiders = if (phase == MotionPhase.DONE) spiders.drop(1) else spiders
             frame = SpiderFrame(
                 spiders = visibleSpiders,
                 phase = phase,
