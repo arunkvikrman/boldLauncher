@@ -92,6 +92,7 @@ import com.spiderlauncher.gameplay.SpiderStateMachine
 import com.spiderlauncher.gameplay.TheftPolicy
 import com.spiderlauncher.launcher.AppRepository
 import com.spiderlauncher.launcher.WorkspaceOrder
+import com.spiderlauncher.launcher.WorkspaceStore
 import com.spiderlauncher.model.LauncherApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -138,6 +139,9 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
     val repository = remember { AppRepository(context) }
     val preferences = remember { WorkspacePreferences(context) }
     val gameStore = remember { GameStore(context) }
+    val workspaceStore = remember { WorkspaceStore(context) }
+    var workspace by remember { mutableStateOf(workspaceStore.load()) }
+    var currentPage by remember { mutableIntStateOf(0) }
     val apps = remember { mutableStateListOf<LauncherApp>() }
     var gameState by remember { mutableStateOf(gameStore.load()) }
     var spiderState by remember { mutableStateOf(SpiderState.REST) }
@@ -157,6 +161,8 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
         val discovered = withContext(Dispatchers.IO) { repository.loadLaunchableApps() }
         apps.clear()
         apps.addAll(preferences.applySavedOrder(discovered))
+        workspace = workspaceStore.reconcile(apps.toList())
+        currentPage = currentPage.coerceIn(0, (workspace.pages.size - 1).coerceAtLeast(0))
         gameState = gameStore.load()
         loading = false
     }
@@ -289,8 +295,11 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                             onOpenGame = { tab = LauncherTab.GAME }
                         )
                     }
+                    WorkspacePageControls(page = currentPage, pageCount = workspace.pages.size, onPrevious = { currentPage = (currentPage - 1).coerceAtLeast(0) }, onNext = { currentPage = (currentPage + 1).coerceAtMost(workspace.pages.lastIndex) }, onAddPage = { workspace = workspaceStore.addPage(); currentPage = workspace.pages.lastIndex })
+                    val pageIds = workspace.pages.getOrNull(currentPage).orEmpty()
+                    val pageApps = pageIds.filterNot { it.startsWith("folder:") }.mapNotNull { id -> homeApps.firstOrNull { it.stableId == id } }
                     AppGrid(
-                        apps = homeApps.take(16),
+                        apps = pageApps,
                         columns = columns,
                         spacing = spacing,
                         search = "",
@@ -327,7 +336,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                         enableDrag = true
                     )
                     Spacer(Modifier.weight(1f))
-                    Dock(apps = homeApps.take(4), onLaunch = repository::launch)
+                    Dock(apps = workspace.dockIds.mapNotNull { id -> homeApps.firstOrNull { it.stableId == id } }.ifEmpty { homeApps.take(4) }, onLaunch = repository::launch)
                 }
                 LauncherTab.APPS -> {
                     SearchField(value = search, onValueChange = { search = it })
@@ -591,6 +600,17 @@ private fun HuntPanel(
     }
 }
 
+@Composable
+private fun WorkspacePageControls(page: Int, pageCount: Int, onPrevious: () -> Unit, onNext: () -> Unit, onAddPage: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Button(onClick = onPrevious, enabled = page > 0, colors = ButtonDefaults.buttonColors(containerColor = Panel2)) { Text("‹") }
+        Text("PAGE ${page + 1} / ${pageCount.coerceAtLeast(1)}", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = onNext, enabled = page < pageCount - 1, colors = ButtonDefaults.buttonColors(containerColor = Panel2)) { Text("›") }
+            Button(onClick = onAddPage, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Night)) { Text("+ Page") }
+        }
+    }
+}
 @Composable
 private fun AppGrid(
     apps: List<LauncherApp>,
