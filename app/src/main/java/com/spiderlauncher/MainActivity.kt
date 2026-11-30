@@ -85,6 +85,7 @@ import com.spiderlauncher.gameplay.EncounterContext
 import com.spiderlauncher.gameplay.EncounterScheduler
 import com.spiderlauncher.gameplay.GameState
 import com.spiderlauncher.gameplay.GameStore
+import com.spiderlauncher.gameplay.HidingType
 import com.spiderlauncher.gameplay.HuntResult
 import com.spiderlauncher.gameplay.Progression
 import com.spiderlauncher.gameplay.SpiderState
@@ -167,18 +168,32 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
         loading = false
     }
 
-    val hiddenIds = remember(gameState.hiddenApps) {
-        gameState.activeHiddenApps.mapTo(mutableSetOf()) {
-            "${it.packageName}/${it.activityClassName}"
-        }
-    }
     val orderedApps = apps.toList()
-    val homeApps = remember(orderedApps, gameState.hiddenApps) {
-        orderedApps.filterNot { it.stableId in hiddenIds }
+    val activeHidden = gameState.activeHiddenApps
+    val hiddenHomeIds = remember(activeHidden) {
+        activeHidden.filter { it.hidingType != HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER }
+            .mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
+    }
+    val hiddenDrawerIds = remember(activeHidden) {
+        activeHidden.filter { it.hidingType == HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER }
+            .mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
+    }
+    val homeApps = remember(orderedApps, hiddenHomeIds) {
+        orderedApps.filterNot { it.stableId in hiddenHomeIds }
+    }
+    val drawerApps = remember(orderedApps, hiddenDrawerIds) {
+        orderedApps.filterNot { it.stableId in hiddenDrawerIds }
+    }
+    val currentHomeIds = workspace.pages.getOrNull(currentPage).orEmpty() + workspace.dockIds
+    val currentHomeApps = currentHomeIds.distinct().mapNotNull { id ->
+        homeApps.firstOrNull { it.stableId == id }
     }
 
-    val startHunt: (Boolean) -> Unit = { practice ->
-        val candidates = homeApps.take(16).filter { app ->
+    // fromDrawer selects from the installed-app catalogue; otherwise the spider
+    // can only steal an icon currently visible on this Home page or in its dock.
+    val startHunt: (Boolean, Boolean) -> Unit = { practice, fromDrawer ->
+        val sourceApps = if (fromDrawer) drawerApps else currentHomeApps
+        val candidates = sourceApps.filter { app ->
             TheftPolicy.evaluate(
                 AppTheftCandidate(
                     packageName = app.packageName,
@@ -188,14 +203,17 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                 gameState.protectedPackages
             ).eligible
         }
-        if (candidates.isNotEmpty() && gameState.activeHiddenApps.isEmpty()) {
+        if (candidates.isNotEmpty() && gameState.activeHiddenApps.isEmpty() && !gameState.profile.mischiefPaused) {
             val target = candidates.random()
+            val position = sourceApps.indexOfFirst { it.stableId == target.stableId }.coerceAtLeast(0)
             gameStore.startHunt(
                 target = target,
                 distractors = candidates.filterNot { it.stableId == target.stableId },
-                workspacePosition = apps.indexOfFirst { it.stableId == target.stableId }.coerceAtLeast(0),
+                workspacePosition = position,
                 nowEpochMillis = System.currentTimeMillis(),
-                practice = practice
+                practice = practice,
+                fromAppDrawer = fromDrawer,
+                originalPage = if (fromDrawer) 0 else currentPage
             )?.let { gameState = it }
         }
     }
@@ -238,10 +256,12 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
         gameState.profile.consecutiveFailedHunts,
         gameState.profile.ignoredEncounters,
         gameState.activeHiddenApps.size,
-        draggedId
+        draggedId,
+        search
     ) {
-        if (!launcherVisible || tab != LauncherTab.HOME ||
-            gameState.profile.mischiefPaused || gameState.activeHiddenApps.isNotEmpty()
+        if (!launcherVisible || (tab != LauncherTab.HOME && tab != LauncherTab.APPS) ||
+            gameState.profile.mischiefPaused || gameState.activeHiddenApps.isNotEmpty() ||
+            search.isNotBlank()
         ) return@LaunchedEffect
 
         while (true) {
@@ -256,7 +276,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
             val contextForScheduler = EncounterContext(
                 launcherVisible = true,
                 mischiefPaused = profile.mischiefPaused,
-                userBusy = draggedId != null,
+                userBusy = draggedId != null || search.isNotBlank(),
                 minutesSinceLastEncounter = elapsedMinutes(profile.lastEncounterAtEpochMillis),
                 minutesSinceLastTheft = elapsedMinutes(profile.lastTheftAtEpochMillis),
                 consecutiveSuccessfulHunts = profile.consecutiveSuccessfulHunts,
@@ -266,7 +286,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                 chaosPreference = profile.chaosPreference
             )
             val decision = EncounterScheduler.evaluate(contextForScheduler, Random.nextDouble())
-            if (decision.eligible) startHunt(false)
+            if (decision.eligible) startHunt(false, tab == LauncherTab.APPS)
         }
     }
 
@@ -291,7 +311,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                         StatusPanel(
                             state = gameState,
                             spiderState = spiderState,
-                            onPractice = { startHunt(true) },
+                            onPractice = { startHunt(true, false) },
                             onOpenGame = { tab = LauncherTab.GAME }
                         )
                     }
@@ -340,17 +360,51 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                 }
                 LauncherTab.APPS -> {
                     SearchField(value = search, onValueChange = { search = it })
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Installed apps", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Button(
+                            onClick = { startHunt(true, true) },
+                            enabled = !gameState.profile.mischiefPaused && gameState.activeHiddenApps.isEmpty() && drawerApps.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Night),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) { Text("Let spider hunt this drawer", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                    }
+                    if (gameState.activeHuntTargetId != null) {
+                        HuntPanel(
+                            apps = apps,
+                            state = gameState,
+                            spiderState = spiderState,
+                            onRevealClue = { gameState = gameStore.revealClue() },
+                            onChoose = { id ->
+                                gameStore.resolveHunt(id, System.currentTimeMillis())
+                                gameState = gameStore.load()
+                            },
+                            onOpenDrawer = {}
+                        )
+                    }
+                    val drawerThefts = gameState.activeHiddenApps.filter {
+                        it.hidingType == HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER
+                    }
+                    if (drawerThefts.isNotEmpty()) {
+                        DrawerRecoveryPanel(
+                            records = drawerThefts,
+                            apps = apps,
+                            onRecover = { id -> gameState = gameStore.recoverFromAppDrawer(id, System.currentTimeMillis()) },
+                            onLaunch = { app -> repository.launch(app) }
+                        )
+                    }
                     AppGrid(
-                        apps = apps,
+                        apps = drawerApps,
                         columns = columns,
                         spacing = spacing,
                         search = search,
                         draggedId = null,
                         dragOffset = Offset.Zero,
-                        hiddenIds = hiddenIds,
-                        onRecover = { app ->
-                            gameState = gameStore.recoverFromAppDrawer(app.stableId, System.currentTimeMillis())
-                        },
+                        hiddenIds = emptySet(),
+                        onRecover = {},
                         onBounds = { _, _ -> },
                         onDragStart = {},
                         onDrag = {},
@@ -365,7 +419,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                         state = gameState,
                         spiderState = spiderState,
                         apps = apps,
-                        onPractice = { startHunt(true) },
+                        onPractice = { startHunt(true, false) },
                         onRevealClue = { gameState = gameStore.revealClue() },
                         onChoose = { id ->
                             gameStore.resolveHunt(id, System.currentTimeMillis())
@@ -596,6 +650,47 @@ private fun HuntPanel(
                 }
             }
             Text(state.lastMessage, color = Muted, fontSize = 10.sp)
+        }
+    }
+}
+
+
+@Composable
+private fun DrawerRecoveryPanel(
+    records: List<com.spiderlauncher.gameplay.HiddenAppRecord>,
+    apps: List<LauncherApp>,
+    onRecover: (String) -> Unit,
+    onLaunch: (LauncherApp) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("THE SPIDER'S STASH", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+            Text("These icons were snatched from the app drawer. Restore them for free, or open the app directly.", color = Muted, fontSize = 10.sp)
+            records.forEach { record ->
+                val app = apps.firstOrNull { it.stableId == "${record.packageName}/${record.activityClassName}" }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(record.appLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Hidden by spider", color = Muted, fontSize = 9.sp)
+                    }
+                    if (app != null) {
+                        Button(
+                            onClick = { onLaunch(app) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Panel2),
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                        ) { Text("Open", fontSize = 9.sp) }
+                    }
+                    Button(
+                        onClick = { onRecover("${record.packageName}/${record.activityClassName}") },
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Night),
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                    ) { Text("Restore", fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
         }
     }
 }

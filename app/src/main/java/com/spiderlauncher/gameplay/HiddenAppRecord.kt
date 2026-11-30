@@ -3,7 +3,8 @@ package com.spiderlauncher.gameplay
 enum class HidingType {
     WEB_COVERED,
     MOVED_TO_HIDDEN_PAGE,
-    TEMPORARILY_REMOVED_FROM_WORKSPACE
+    TEMPORARILY_REMOVED_FROM_WORKSPACE,
+    TEMPORARILY_REMOVED_FROM_APP_DRAWER
 }
 
 /**

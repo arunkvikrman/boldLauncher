@@ -43,7 +43,9 @@ class GameStore(context: Context) {
         distractors: List<LauncherApp>,
         workspacePosition: Int,
         nowEpochMillis: Long,
-        practice: Boolean = false
+        practice: Boolean = false,
+        fromAppDrawer: Boolean = false,
+        originalPage: Int = 0
     ): GameState? {
         val current = load()
         if (current.profile.mischiefPaused || current.activeHiddenApps.isNotEmpty()) return null
@@ -75,11 +77,12 @@ class GameStore(context: Context) {
             packageName = target.packageName,
             activityClassName = target.className,
             appLabel = target.label,
-            originalPage = 0,
+            originalPage = originalPage.coerceAtLeast(0),
             originalPosition = workspacePosition.coerceAtLeast(0),
             currentPage = 1,
             currentPosition = 0,
-            hidingType = HidingType.TEMPORARILY_REMOVED_FROM_WORKSPACE,
+            hidingType = if (fromAppDrawer) HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER
+                else HidingType.TEMPORARILY_REMOVED_FROM_WORKSPACE,
             hiddenAtEpochMillis = nowEpochMillis
         )
 
@@ -93,10 +96,11 @@ class GameStore(context: Context) {
                 activeHuntTargetId = target.stableId,
                 huntChoiceIds = choices,
                 clueRevealed = false,
-                lastMessage = if (practice) {
-                    "Practice hunt started. The spider has hidden an app."
-                } else {
-                    "Your spider just hid an app. Time for a hunt!"
+                lastMessage = when {
+                    practice && fromAppDrawer -> "Practice hunt: the spider snatched an icon from the app drawer."
+                    practice -> "Practice hunt: the spider snatched an icon from your Home screen."
+                    fromAppDrawer -> "The spider snatched an app-drawer icon. Track it down!"
+                    else -> "The spider snatched a Home-screen icon. Track it down!"
                 }
             )
         }
