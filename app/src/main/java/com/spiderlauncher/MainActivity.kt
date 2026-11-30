@@ -367,7 +367,12 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                         enableDrag = true
                     )
                     Spacer(Modifier.weight(1f))
-                    Dock(apps = workspace.dockIds.mapNotNull { id -> homeApps.firstOrNull { it.stableId == id } }.ifEmpty { homeApps.take(4) }, onLaunch = repository::launch)
+                    Dock(
+                        apps = workspace.dockIds.mapNotNull { id -> homeApps.firstOrNull { it.stableId == id } }.ifEmpty { homeApps.take(4) },
+                        fetchingId = fetchingId,
+                        spiderState = spiderState,
+                        onLaunch = repository::launch
+                    )
                 }
                 LauncherTab.APPS -> {
                     SearchField(value = search, onValueChange = { search = it })
@@ -850,7 +855,12 @@ private fun AppTile(
 }
 
 @Composable
-private fun Dock(apps: List<LauncherApp>, onLaunch: (LauncherApp) -> Unit) {
+private fun Dock(
+    apps: List<LauncherApp>,
+    fetchingId: String? = null,
+    spiderState: SpiderState = SpiderState.REST,
+    onLaunch: (LauncherApp) -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
             .clip(RoundedCornerShape(22.dp)).background(Panel).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -860,8 +870,17 @@ private fun Dock(apps: List<LauncherApp>, onLaunch: (LauncherApp) -> Unit) {
         apps.forEach { app ->
             val bitmap = remember(app.stableId) { runCatching { app.icon.toBitmap(96, 96).asImageBitmap() }.getOrNull() }
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).clickable { onLaunch(app) }, contentAlignment = Alignment.Center) {
-                if (bitmap != null) Image(bitmap, app.label, Modifier.fillMaxSize().padding(4.dp))
-                else Text(app.label.take(1), color = Color.White)
+                if (bitmap != null) Image(
+                    bitmap, app.label,
+                    Modifier.fillMaxSize().padding(4.dp).graphicsLayer {
+                        alpha = if (app.stableId == fetchingId) 0.45f else 1f
+                        scaleX = if (app.stableId == fetchingId) 0.88f else 1f
+                        scaleY = if (app.stableId == fetchingId) 0.88f else 1f
+                    }
+                ) else Text(app.label.take(1), color = Color.White)
+                if (app.stableId == fetchingId && spiderState != SpiderState.REST) {
+                    SpiderMascot(Modifier.size(34.dp).align(Alignment.BottomEnd), spiderState)
+                }
             }
         }
     }
