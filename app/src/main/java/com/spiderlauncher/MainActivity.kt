@@ -90,6 +90,7 @@ import com.spiderlauncher.gameplay.HuntResult
 import com.spiderlauncher.gameplay.Progression
 import com.spiderlauncher.gameplay.SpiderState
 import com.spiderlauncher.gameplay.SpiderStateMachine
+import com.spiderlauncher.gameplay.SpiderWorldOverlay
 import com.spiderlauncher.gameplay.TheftPolicy
 import com.spiderlauncher.launcher.AppRepository
 import com.spiderlauncher.launcher.WorkspaceOrder
@@ -146,6 +147,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
     val apps = remember { mutableStateListOf<LauncherApp>() }
     var gameState by remember { mutableStateOf(gameStore.load()) }
     var spiderState by remember { mutableStateOf(SpiderState.REST) }
+    var iconCarried by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var tab by remember { mutableStateOf(LauncherTab.HOME) }
     var columns by remember { mutableIntStateOf(preferences.readColumns()) }
@@ -170,18 +172,18 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
 
     val orderedApps = apps.toList()
     val activeHidden = gameState.activeHiddenApps
-    val fetchingId = gameState.activeHuntTargetId.takeIf { it != null && spiderState != SpiderState.REST }
+    val fetchingId = gameState.activeHuntTargetId
     val activeTargetRecord = activeHidden.firstOrNull { "${it.packageName}/${it.activityClassName}" == gameState.activeHuntTargetId }
-    val hiddenHomeIds = remember(activeHidden, fetchingId) {
+    val hiddenHomeIds = remember(activeHidden, fetchingId, iconCarried) {
         activeHidden.filter {
             it.hidingType != HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER &&
-                "${it.packageName}/${it.activityClassName}" != fetchingId
+                ("${it.packageName}/${it.activityClassName}" != fetchingId || !iconCarried)
         }.mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
     }
-    val hiddenDrawerIds = remember(activeHidden, fetchingId) {
+    val hiddenDrawerIds = remember(activeHidden, fetchingId, iconCarried) {
         activeHidden.filter {
             it.hidingType == HidingType.TEMPORARILY_REMOVED_FROM_APP_DRAWER &&
-                "${it.packageName}/${it.activityClassName}" != fetchingId
+                ("${it.packageName}/${it.activityClassName}" != fetchingId || !iconCarried)
         }.mapTo(mutableSetOf()) { "${it.packageName}/${it.activityClassName}" }
     }
     val homeApps = remember(orderedApps, hiddenHomeIds) {
@@ -301,7 +303,10 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
         }
     }
 
+    val targetApp = apps.firstOrNull { it.stableId == fetchingId }
+    val targetBounds = fetchingId?.let { itemBounds[it] }
     Surface(modifier = Modifier.fillMaxSize(), color = Night) {
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             Header(appCount = apps.size, level = gameState.profile.level, coins = gameState.profile.coins)
             when (tab) {
@@ -424,7 +429,7 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                         dragOffset = Offset.Zero,
                         hiddenIds = emptySet(),
                         onRecover = {},
-                        onBounds = { _, _ -> },
+                        onBounds = { id, bounds -> itemBounds[id] = bounds },
                         onDragStart = {},
                         onDrag = {},
                         onDragEnd = {},
@@ -474,6 +479,16 @@ private fun SpiderLauncherApp(launcherVisible: Boolean) {
                 }
             }
             BottomBar(tab = tab, onSelect = { tab = it; search = "" })
+        }
+        SpiderWorldOverlay(
+            modifier = Modifier.fillMaxSize(),
+            enabled = launcherVisible && tab in setOf(LauncherTab.HOME, LauncherTab.APPS),
+            targetId = fetchingId.takeIf { tab == LauncherTab.HOME || tab == LauncherTab.APPS },
+            targetBounds = targetBounds,
+            targetIcon = targetApp?.let { app -> runCatching { app.icon.toBitmap(112, 112).asImageBitmap() }.getOrNull() },
+            onSpiderState = { spiderState = it },
+            onIconCarried = { iconCarried = it }
+        )
         }
     }
 }
